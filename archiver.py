@@ -40,6 +40,75 @@ def _json_bytes(obj):
     return json.dumps(obj, default=str).encode()
 
 
+def clear_user_media(user_id: str, urls=None) -> int:
+    """Removes image links for ONE user's chat from Firestore (both images they
+    sent and images we sent to them).
+
+    urls=None  -> clear every image link in this chat.
+    urls=set() -> clear only those specific links.
+
+    Matching is done by the image URL itself, so old and new messages both work.
+    Also cleans the reply-preview snapshots, the profile gallery and the
+    sidebar last-message preview, so no copy of the link is left behind.
+    Returns how many messages were changed.
+    """
+    user_ref = db.collection("users").document(user_id)
+    msgs = user_ref.collection("messages")
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    docs = {}
+    if urls is None:
+        for d in msgs.where("media_url", "!=", None).stream():
+            docs[d.id] = d
+        for d in msgs.where("reply_preview.media_url", "!=", None).stream():
+            docs[d.id] = d
+    else:
+        for u in urls:
+            for d in msgs.where("media_url", "==", u).stream():
+                docs[d.id] = d
+            for d in msgs.where("reply_preview.media_url", "==", u).stream():
+                docs[d.id] = d
+
+    batch = db.batch()
+    pending = 0
+    changed = 0
+    for d in docs.values():
+        data = d.to_dict()
+        update = {}
+        mu = data.get("media_url")
+        if mu and (urls is None or mu in urls):
+            update["media_url"] = None
+            update["media_delete_url"] = None
+        rp = data.get("reply_preview") or {}
+        rpu = rp.get("media_url")
+        if rpu and (urls is None or rpu in urls):
+            rp["media_url"] = None
+            update["reply_preview"] = rp
+        if not update:
+            continue
+        update["updated_at"] = now_iso  # makes open chats pick up the change
+        batch.update(d.reference, update)
+        pending += 1
+        changed += 1
+        if pending >= 400:
+            batch.commit()
+            batch = db.batch()
+            pending = 0
+    if pending:
+        batch.commit()
+
+    udoc = user_ref.get().to_dict() or {}
+    gallery = udoc.get("media_gallery", [])
+    gallery = [] if urls is None else [g for g in gallery if g.get("url") not in urls]
+    user_update = {"media_gallery": gallery}
+    last = udoc.get("last_message")
+    if last and last.get("media_url") and (urls is None or last["media_url"] in urls):
+        last["media_url"] = None
+        user_update["last_message"] = last
+    user_ref.set(user_update, merge=True)
+    return changed
+
+
 class StatusHandler(BaseHTTPRequestHandler):
     def _send_json(self, obj, status=200):
         body = _json_bytes(obj)
@@ -165,49 +234,15 @@ class StatusHandler(BaseHTTPRequestHandler):
                 return
 
             user_id = body.get("user_id")
-            message_id = body.get("message_id")
-            if not user_id or not message_id:
-                self._send_json({"error": "user_id and message_id are required"}, status=400)
+            urls = body.get("urls") or []
+            delete_all = bool(body.get("all"))
+            if not user_id or not (delete_all or urls):
+                self._send_json({"error": "user_id and (all or urls) are required"}, status=400)
                 return
 
             try:
-                msg_ref = (
-                    db.collection("users")
-                    .document(str(user_id))
-                    .collection("messages")
-                    .document(str(message_id))
-                )
-                msg_doc = msg_ref.get()
-                if not msg_doc.exists:
-                    self._send_json({"error": "message not found"}, status=404)
-                    return
-
-                msg_data = msg_doc.to_dict()
-                delete_url = msg_data.get("media_delete_url")
-
-                # Permanently remove from imgbb. If this fails (e.g. link
-                # already used, or imgbb hiccup), we still proceed to clear
-                # it from our own records — the goal is it disappears from
-                # the archive either way.
-                deleted_remote = delete_from_imgbb(delete_url)
-
-                msg_ref.set(
-                    {
-                        "media_url": None,
-                        "media_delete_url": None,
-                        "updated_at": datetime.now(timezone.utc).isoformat(),
-                    },
-                    merge=True,
-                )
-
-                user_ref = db.collection("users").document(str(user_id))
-                user_doc = user_ref.get()
-                user_data = user_doc.to_dict() or {}
-                gallery = user_data.get("media_gallery", [])
-                gallery = [g for g in gallery if g.get("message_id") != message_id]
-                user_ref.set({"media_gallery": gallery}, merge=True)
-
-                self._send_json({"success": True, "deleted_from_imgbb": deleted_remote})
+                changed = clear_user_media(str(user_id), None if delete_all else set(urls))
+                self._send_json({"success": True, "cleared_messages": changed})
             except Exception as e:
                 log.error("/api/media/delete failed:\n%s", traceback.format_exc())
                 self._send_json({"error": str(e)}, status=500)
@@ -283,9 +318,7 @@ async def safe_download_media(msg):
 
 
 def upload_to_imgbb(file_bytes: bytes):
-    """Uploads raw bytes to imgbb. Returns (url, delete_url) — delete_url is
-    what lets us actually, permanently remove the image later (the library
-    delete feature needs this; imgbb has no other way to delete by URL)."""
+    """Uploads raw bytes to imgbb. Returns (url, delete_url)."""
     try:
         resp = requests.post(
             "https://api.imgbb.com/1/upload",
@@ -302,17 +335,6 @@ def upload_to_imgbb(file_bytes: bytes):
         log.error("imgbb upload failed: %s", e)
         return None, None
 
-
-def delete_from_imgbb(delete_url: str) -> bool:
-    """Visits imgbb's one-time delete link to permanently remove the hosted image."""
-    if not delete_url:
-        return False
-    try:
-        resp = requests.get(delete_url, timeout=20)
-        return resp.status_code < 400
-    except Exception as e:
-        log.error("imgbb delete failed: %s", e)
-        return False
 
 
 async def sync_user_profile(user: User, force: bool = False):
