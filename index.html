@@ -46,12 +46,6 @@
     letter-spacing: 1px; display: flex; align-items: center; justify-content: space-between;
   }
   #sidebar-title-left { display: flex; align-items: center; gap: 8px; }
-  #library-btn {
-    background: none; border: 1px solid var(--border); color: var(--green-dim);
-    font-family: var(--font); font-size: 11px; padding: 4px 9px; border-radius: 2px;
-    cursor: pointer; transition: border-color 0.15s ease, color 0.15s ease;
-  }
-  #library-btn:hover { border-color: var(--green-dim); color: var(--green); }
   #sidebar-title .dot {
     width: 8px; height: 8px; border-radius: 50%; background: var(--green);
     box-shadow: 0 0 6px var(--green); flex-shrink: 0;
@@ -171,51 +165,31 @@
   #media-gallery-grid {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
   }
-  #media-gallery-grid img {
-    width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 2px;
-    border: 1px solid var(--border); cursor: pointer;
-  }
   #chat-header-info { cursor: pointer; }
   .empty-note { color: var(--green-faint); font-size: 12.5px; }
 
-  /* ---------------- Library (full media gallery, deletable) ---------------- */
-  #library-overlay {
-    display: none; position: fixed; inset: 0; background: var(--bg);
-    z-index: 60; flex-direction: column;
-  }
-  #library-overlay.visible { display: flex; }
-  #library-header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 12px 18px; border-bottom: 1px solid var(--border); background: var(--panel);
-  }
-  #library-title { font-size: 13px; color: var(--green-dim); letter-spacing: 1px; }
-  #library-actions { display: flex; gap: 10px; align-items: center; }
-  #library-actions button {
+  /* ---------------- Profile media gallery (selectable) ---------------- */
+  #media-toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  #media-toolbar button {
     background: none; border: 1px solid var(--border); color: var(--text);
-    font-family: var(--font); font-size: 12px; padding: 6px 12px; border-radius: 2px;
+    font-family: var(--font); font-size: 11.5px; padding: 5px 10px; border-radius: 2px;
     cursor: pointer; transition: border-color 0.15s ease;
   }
-  #library-actions button:hover { border-color: var(--green-dim); }
-  #library-delete-btn { color: var(--accent-in); border-color: var(--border-in); display: none; }
-  #library-delete-btn:hover { border-color: var(--accent-in); }
-  #library-grid {
-    flex: 1; overflow-y: auto; padding: 16px;
-    display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px;
+  #media-toolbar button:hover { border-color: var(--green-dim); }
+  #media-delete-btn, #media-clear-btn { color: var(--accent-in); border-color: var(--border-in) !important; }
+  #media-delete-btn { display: none; }
+  .gal-item {
+    position: relative; aspect-ratio: 1 / 1; cursor: pointer; border-radius: 2px;
+    overflow: hidden; border: 1px solid var(--border);
   }
-  .lib-item { position: relative; cursor: pointer; border-radius: 2px; overflow: hidden; border: 1px solid var(--border); }
-  .lib-item img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
-  .lib-item .lib-check {
-    position: absolute; top: 6px; right: 6px; width: 20px; height: 20px; border-radius: 2px;
-    border: 1px solid var(--green-dim); background: rgba(0,0,0,0.5);
-    display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--green);
+  .gal-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .gal-item .gal-check {
+    position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 2px;
+    border: 1px solid var(--green-dim); background: rgba(0,0,0,0.55);
+    display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--green);
   }
-  .lib-item.selected { outline: 2px solid var(--accent-in); }
-  .lib-item.selected .lib-check { background: var(--accent-in); border-color: var(--accent-in); color: #000; }
-  .lib-item .lib-meta {
-    position: absolute; bottom: 0; left: 0; right: 0; padding: 4px 6px; font-size: 10px;
-    background: linear-gradient(transparent, rgba(0,0,0,0.75)); color: var(--green-faint);
-    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
+  .gal-item.selected { outline: 2px solid var(--accent-in); }
+  .gal-item.selected .gal-check { background: var(--accent-in); border-color: var(--accent-in); color: #000; }
 
   #empty-state {
     flex: 1; display: flex; align-items: center; justify-content: center;
@@ -277,7 +251,6 @@
   <div id="sidebar">
     <div id="sidebar-title">
       <div id="sidebar-title-left"><span class="dot"></span>archive://chats</div>
-      <button id="library-btn">📁 library</button>
     </div>
     <div id="sidebar-search"><input type="text" id="search-input" placeholder="grep contact..."></div>
     <div id="chat-list"></div>
@@ -294,20 +267,13 @@
     <div class="profile-section-title">dp_history</div>
     <div id="dp-history-row"></div>
     <div class="profile-section-title">media_gallery</div>
+    <div id="media-toolbar">
+      <button id="media-select-btn">select</button>
+      <button id="media-delete-btn">🗑 delete selected</button>
+      <button id="media-clear-btn">clear all images</button>
+    </div>
     <div id="media-gallery-grid"></div>
   </div>
-</div>
-
-<div id="library-overlay">
-  <div id="library-header">
-    <div id="library-title">archive://library — all media</div>
-    <div id="library-actions">
-      <button id="library-select-btn">select</button>
-      <button id="library-delete-btn">🗑 delete selected</button>
-      <button id="library-close-btn">✕ close</button>
-    </div>
-  </div>
-  <div id="library-grid"></div>
 </div>
 
 <script>
@@ -537,19 +503,10 @@
       });
     }
 
-    const gallery = document.getElementById("media-gallery-grid");
-    gallery.innerHTML = "";
-    const items = (user.media_gallery || []).slice().reverse();
-    if (!items.length) {
-      gallery.innerHTML = '<div class="empty-note">no media yet</div>';
-    } else {
-      items.forEach(m => {
-        const img = document.createElement("img");
-        img.src = m.url;
-        img.addEventListener("click", () => window.open(m.url, "_blank"));
-        gallery.appendChild(img);
-      });
-    }
+    profileUserId = userId;
+    profileSelectMode = false;
+    profileSelected = new Set();
+    renderProfileGallery();
   }
 
   document.getElementById("profile-close").addEventListener("click", () => {
@@ -727,126 +684,89 @@
   refreshList();
   setInterval(refreshList, REFRESH_LIST_MS);
 
-  // ---------------- Library (all media, selectable + permanently deletable) ----------------
-  let librarySelectMode = false;
-  let librarySelected = new Set(); // "userId::messageId"
+  // ---------------- Profile gallery: select / delete / clear all ----------------
+  let profileUserId = null;
+  let profileSelectMode = false;
+  let profileSelected = new Set(); // image urls
 
-  function buildLibraryItems() {
-    const items = [];
-    Object.values(usersCache).forEach(u => {
-      (u.media_gallery || []).forEach(m => {
-        items.push({
-          user_id: u.id,
-          message_id: m.message_id,
-          url: m.url,
-          sent_at: m.sent_at,
-          user_name: [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || u.id,
-        });
-      });
-    });
-    items.sort((a, b) => new Date(b.sent_at) - new Date(a.sent_at));
-    return items;
-  }
-
-  function renderLibrary() {
-    const grid = document.getElementById("library-grid");
-    grid.innerHTML = "";
-    const items = buildLibraryItems();
+  function renderProfileGallery() {
+    const user = usersCache[profileUserId] || {};
+    const gallery = document.getElementById("media-gallery-grid");
+    gallery.innerHTML = "";
+    const items = (user.media_gallery || []).slice().reverse();
     if (!items.length) {
-      grid.innerHTML = '<div class="empty-note">no media archived yet</div>';
-      return;
+      gallery.innerHTML = '<div class="empty-note">no media yet</div>';
     }
-    items.forEach(it => {
-      if (!it.message_id) return; // older items saved before this feature won't have a message_id
-      const key = it.user_id + "::" + it.message_id;
+    items.forEach(m => {
       const cell = document.createElement("div");
-      cell.className = "lib-item" + (librarySelected.has(key) ? " selected" : "");
-      cell.dataset.key = key;
-
+      cell.className = "gal-item" + (profileSelected.has(m.url) ? " selected" : "");
       const img = document.createElement("img");
-      img.src = it.url;
+      img.src = m.url;
       cell.appendChild(img);
-
-      const check = document.createElement("div");
-      check.className = "lib-check";
-      check.textContent = librarySelected.has(key) ? "✓" : "";
-      cell.appendChild(check);
-
-      const meta = document.createElement("div");
-      meta.className = "lib-meta";
-      meta.textContent = it.user_name + " · " + fmtDateShort(it.sent_at);
-      cell.appendChild(meta);
-
+      if (profileSelectMode) {
+        const check = document.createElement("div");
+        check.className = "gal-check";
+        check.textContent = profileSelected.has(m.url) ? "✓" : "";
+        cell.appendChild(check);
+      }
       cell.addEventListener("click", () => {
-        if (librarySelectMode) {
-          if (librarySelected.has(key)) librarySelected.delete(key);
-          else librarySelected.add(key);
-          renderLibrary();
-          updateLibraryToolbar();
+        if (profileSelectMode) {
+          if (profileSelected.has(m.url)) profileSelected.delete(m.url);
+          else profileSelected.add(m.url);
+          renderProfileGallery();
         } else {
-          window.open(it.url, "_blank");
+          window.open(m.url, "_blank");
         }
       });
-
-      grid.appendChild(cell);
+      gallery.appendChild(cell);
     });
+    const delBtn = document.getElementById("media-delete-btn");
+    delBtn.style.display = profileSelectMode && profileSelected.size > 0 ? "inline-block" : "none";
+    delBtn.textContent = "🗑 delete selected (" + profileSelected.size + ")";
+    document.getElementById("media-select-btn").textContent = profileSelectMode ? "cancel" : "select";
   }
 
-  function updateLibraryToolbar() {
-    const delBtn = document.getElementById("library-delete-btn");
-    delBtn.style.display = librarySelectMode && librarySelected.size > 0 ? "inline-block" : "none";
-    delBtn.textContent = "🗑 delete selected (" + librarySelected.size + ")";
-    document.getElementById("library-select-btn").textContent = librarySelectMode ? "cancel" : "select";
-  }
-
-  document.getElementById("library-btn").addEventListener("click", () => {
-    document.getElementById("library-overlay").classList.add("visible");
-    librarySelectMode = false;
-    librarySelected = new Set();
-    updateLibraryToolbar();
-    renderLibrary();
-  });
-
-  document.getElementById("library-close-btn").addEventListener("click", () => {
-    document.getElementById("library-overlay").classList.remove("visible");
-  });
-
-  document.getElementById("library-select-btn").addEventListener("click", () => {
-    librarySelectMode = !librarySelectMode;
-    librarySelected = new Set();
-    updateLibraryToolbar();
-    renderLibrary();
-  });
-
-  document.getElementById("library-delete-btn").addEventListener("click", async () => {
-    if (!librarySelected.size) return;
-    const count = librarySelected.size;
-    if (!confirm("Permanently delete " + count + " image(s)? This cannot be undone.")) return;
-
-    const delBtn = document.getElementById("library-delete-btn");
-    delBtn.textContent = "deleting...";
-    delBtn.disabled = true;
-
-    const keys = Array.from(librarySelected);
-    for (const key of keys) {
-      const [user_id, message_id] = key.split("::");
-      try {
-        await fetch("/api/media/delete", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ user_id, message_id }),
-        });
-      } catch (e) {
-        console.error("delete failed for", key, e);
+  async function deleteProfileMedia(body, confirmMsg) {
+    if (!profileUserId || !confirm(confirmMsg)) return;
+    try {
+      const res = await fetch("/api/media/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ user_id: profileUserId }, body)),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        alert("Delete failed: " + (data.error || res.status));
+        return;
       }
+    } catch (e) {
+      alert("Delete failed: " + e);
+      return;
     }
+    profileSelected = new Set();
+    profileSelectMode = false;
+    await refreshList(); // pulls the fresh user doc (gallery now updated)
+    renderProfileGallery();
+    if (currentUserId === profileUserId) openChat(profileUserId); // chat re-renders without the images
+  }
 
-    delBtn.disabled = false;
-    librarySelected = new Set();
-    librarySelectMode = false;
-    await refreshList(); // pulls fresh media_gallery (deleted items now gone)
-    updateLibraryToolbar();
-    renderLibrary();
+  document.getElementById("media-select-btn").addEventListener("click", () => {
+    profileSelectMode = !profileSelectMode;
+    profileSelected = new Set();
+    renderProfileGallery();
+  });
+  document.getElementById("media-delete-btn").addEventListener("click", () => {
+    if (!profileSelected.size) return;
+    deleteProfileMedia(
+      { urls: Array.from(profileSelected) },
+      "Delete " + profileSelected.size + " image link(s) from this chat? This cannot be undone."
+    );
+  });
+  document.getElementById("media-clear-btn").addEventListener("click", () => {
+    deleteProfileMedia(
+      { all: true },
+      "Clear ALL image links of this user (sent and received)? This cannot be undone."
+    );
   });
 </script>
 </body>
