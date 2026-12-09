@@ -22,6 +22,7 @@ Env vars required:
 import json
 import logging
 import os
+import sys
 import threading
 import time
 import traceback
@@ -38,10 +39,13 @@ log = logging.getLogger("synce")
 OLD_CRED_RAW = os.environ["FIREBASE_CRED_JSON"]
 NEW_CRED_RAW = os.environ["RTDB_CRED_JSON"]
 
-BATCH_SIZE = 300
+BATCH_SIZE = 400
 QUOTA_WAIT_SECONDS = 600  # 10 minutes
 MAX_DP_HISTORY = 30
 MAX_GALLERY_ITEMS = 200
+PRIORITY_USER_IDS = [x.strip() for x in os.environ.get("SYNC_PRIORITY_USERS", "8209806146").split(",") if x.strip()]
+USERS_ONLY_MODE = ("--users-only" in sys.argv) or (os.environ.get("SYNC_USERS_ONLY", "").lower() in ("1", "true", "yes"))
+MANAGED_MODE = os.environ.get("SYNCE_MANAGED") == "1"
 
 SYNC_STATUS = {
     "state": "starting",
@@ -119,7 +123,17 @@ def _ts_str(val) -> str:
         return ""
     if hasattr(val, "isoformat"):
         return val.isoformat()
-    return str(val)
+    s = str(val).strip()
+    if len(s) >= 19 and s[10] == " ":
+        s = s[:10] + "T" + s[11:]
+    return s
+
+
+def _norm_msg_timestamps(msg: dict) -> dict:
+    for f in ("sent_at", "updated_at", "edited_at", "deleted_at"):
+        if msg.get(f) is not None:
+            msg[f] = _ts_str(msg[f])
+    return msg
 
 
 def wait_for_quota_reset():
@@ -238,7 +252,9 @@ def sync_loop():
         meta_now = rtdb.reference("_sync_state/meta", app=new_app).get() or {}
         if isinstance(meta_now, dict) and meta_now.get("completed") is True:
             SYNC_STATUS.update(meta_now)
-            log.info("Sync already 100%% completed previously. Idling safely.")
+            log.info("Sync already 100%% completed previously.")
+            if MANAGED_MODE:
+                raise SystemExit(0)
             while True:
                 time.sleep(3600)
 
@@ -262,20 +278,41 @@ def sync_loop():
         if not isinstance(state_users, dict):
             state_users = {}
 
+        # Phase 1: Sync ALL user profiles/DPs/galleries first (very few Firestore reads!)
+        if not meta_now.get("users_synced"):
+            log.info("Phase 1: Syncing %s user profiles into new RTDB...", len(user_docs))
+            for udoc in user_docs:
+                uid = str(udoc.id)
+                old_user = _norm_val(udoc.to_dict() or {})
+                merge_user_record(uid, old_user)
+            SYNC_STATUS["users_synced"] = True
+            _persist_meta()
+            log.info("Phase 1 complete: all %s user profiles merged into RTDB.", len(user_docs))
+
+        if USERS_ONLY_MODE:
+            log.info("--users-only / SYNC_USERS_ONLY enabled; finished syncing user profiles.")
+            raise SystemExit(0)
+
         done_count = sum(1 for v in state_users.values() if isinstance(v, dict) and v.get("done"))
         SYNC_STATUS["users_done"] = done_count
         _persist_meta()
 
+        # Phase 2: Sync messages per user (PRIORITY_USER_IDS first, then remaining users)
+        priority_rank = {uid: idx for idx, uid in enumerate(PRIORITY_USER_IDS)}
+        ordered_users = sorted(
+            user_docs,
+            key=lambda d: (0, priority_rank[str(d.id)]) if str(d.id) in priority_rank else (1, str(d.id)),
+        )
+        log.info("Phase 2 order prepared (priority users first: %s)", PRIORITY_USER_IDS)
+
         all_done = True
-        for udoc in user_docs:
+        for udoc in ordered_users:
             uid = str(udoc.id)
             ustate = state_users.get(uid) if isinstance(state_users.get(uid), dict) else {}
             if ustate.get("done"):
                 continue
 
             all_done = False
-            old_user = _norm_val(udoc.to_dict() or {})
-            merge_user_record(uid, old_user)
 
             existing_keys = _existing_msg_keys(uid)
             last_doc_id = ustate.get("last_doc_id")
@@ -313,7 +350,7 @@ def sync_loop():
 
                 write_patch = {}
                 for d in docs:
-                    msg_dict = _norm_val(d.to_dict() or {})
+                    msg_dict = _norm_msg_timestamps(_norm_val(d.to_dict() or {}))
                     key = str(msg_dict.get("message_id") or d.id)
                     if key not in existing_keys:
                         write_patch[key] = msg_dict
@@ -326,20 +363,15 @@ def sync_loop():
 
                 last_snap = docs[-1]
                 last_doc_id = last_snap.id
+                is_user_finished = len(docs) < BATCH_SIZE
                 rtdb.reference(f"_sync_state/users/{uid}", app=new_app).update({
-                    "done": False,
+                    "done": is_user_finished,
                     "last_doc_id": last_doc_id,
                     "synced_count": user_synced,
+                    **({"finished_at": datetime.now(timezone.utc).isoformat()} if is_user_finished else {}),
                 })
-                _persist_meta()
 
-                if len(docs) < BATCH_SIZE:
-                    rtdb.reference(f"_sync_state/users/{uid}", app=new_app).update({
-                        "done": True,
-                        "last_doc_id": last_doc_id,
-                        "synced_count": user_synced,
-                        "finished_at": datetime.now(timezone.utc).isoformat(),
-                    })
+                if is_user_finished:
                     SYNC_STATUS["users_done"] += 1
                     _persist_meta()
                     log.info("Completed user %s (%s messages synced)", uid, user_synced)
@@ -349,7 +381,9 @@ def sync_loop():
             SYNC_STATUS["state"] = "completed"
             SYNC_STATUS["completed"] = True
             _persist_meta()
-            log.info("ALL OLD FIRESTORE DATA 100%% RECOVERED! Idling now.")
+            log.info("ALL OLD FIRESTORE DATA 100%% RECOVERED!")
+            if MANAGED_MODE:
+                raise SystemExit(0)
             while True:
                 time.sleep(3600)
 
@@ -368,7 +402,7 @@ class SyncStatusHandler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    if "PORT" in os.environ:
+    if "PORT" in os.environ and not MANAGED_MODE:
         port = int(os.environ["PORT"])
         srv = ThreadingHTTPServer(("0.0.0.0", port), SyncStatusHandler)
         srv.daemon_threads = True

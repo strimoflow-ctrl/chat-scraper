@@ -9,6 +9,8 @@ import logging
 import mimetypes
 import os
 import queue
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1663,7 +1665,64 @@ async def main():
             w.cancel()
 
 
+def start_background_sync_manager():
+    """Auto-runs synce.py alongside archiver.py on the same Render instance while FIREBASE_CRED_JSON is set."""
+    if not (os.environ.get("FIREBASE_CRED_JSON") or "").strip():
+        return
+    synce_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "synce.py")
+    if not os.path.isfile(synce_path):
+        return
+
+    def _supervisor():
+        global USERS_LOADED
+        while True:
+            try:
+                meta = rtdb.reference("_sync_state/meta").get()
+                if isinstance(meta, dict) and meta.get("completed") is True:
+                    log.info("Old Firestore recovery already 100%% complete; synce.py idle.")
+                    return
+            except Exception as e:
+                log.warning("Could not check _sync_state/meta: %s", e)
+
+            env = dict(os.environ)
+            env["SYNCE_MANAGED"] = "1"
+            log.info("Starting background recovery worker: synce.py")
+            proc = subprocess.Popen(
+                [sys.executable, synce_path],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+            if proc.stdout:
+                for line in proc.stdout:
+                    line = line.rstrip()
+                    if line:
+                        log.info("[synce] %s", line)
+                    if "Phase 1 complete" in line or "Completed user " in line:
+                        with CACHE_LOCK:
+                            USERS_LOADED = False
+                            if "Completed user " in line:
+                                parts = line.split("Completed user ", 1)[1].split(" ", 1)
+                                if parts:
+                                    MSGS_CACHE.pop(parts[0], None)
+                        broadcast_sse("user_update", {"user_id": "sync"})
+            rc = proc.wait()
+            if rc == 0:
+                with CACHE_LOCK:
+                    USERS_LOADED = False
+                broadcast_sse("user_update", {"user_id": "sync"})
+                log.info("synce.py completed 100%% recovery and exited cleanly.")
+                return
+            log.warning("synce.py exited with code %s — restarting in 60s", rc)
+            time.sleep(60)
+
+    threading.Thread(target=_supervisor, daemon=True, name="synce-supervisor").start()
+
+
 if __name__ == "__main__":
+    start_background_sync_manager()
     while True:
         try:
             LOOP.run_until_complete(main())
