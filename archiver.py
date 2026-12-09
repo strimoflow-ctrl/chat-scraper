@@ -476,6 +476,14 @@ def clear_user_media(user_id: str, targets=None) -> int:
 
 
 # ---------------- Per-User Offline Backup ZIP Generator ----------------
+def _norm_ts(val) -> str:
+    if val is None:
+        return ""
+    if hasattr(val, "isoformat"):
+        return val.isoformat()
+    return str(val)
+
+
 def build_user_backup_zip(user_id: str) -> bytes:
     with CACHE_LOCK:
         cached_u = USERS_CACHE.get(user_id)
@@ -487,16 +495,49 @@ def build_user_backup_zip(user_id: str) -> bytes:
         user_data = (user_doc.to_dict() or {}) if user_doc.exists else {"id": user_id}
     user_data["id"] = user_id
 
+    # Paginate by __name__ in 500-doc chunks so:
+    # 1) NO document is skipped even if sent_at is missing/null or mixed-type
+    # 2) Long chats never time out a single 60s gRPC stream
     msgs_col = db.collection("users").document(user_id).collection("messages")
-    messages = [
-        d.to_dict()
-        for d in msgs_col.order_by("sent_at", direction=firestore.Query.ASCENDING).stream()
-    ]
+    messages = []
+    last_doc = None
+    batch_size = 500
+    while True:
+        q = msgs_col.order_by("__name__").limit(batch_size)
+        if last_doc is not None:
+            q = q.start_after(last_doc)
+        docs = list(q.stream())
+        if not docs:
+            break
+        for d in docs:
+            item = d.to_dict() or {}
+            if item.get("sent_at") is not None:
+                item["sent_at"] = _norm_ts(item.get("sent_at"))
+            if item.get("updated_at") is not None:
+                item["updated_at"] = _norm_ts(item.get("updated_at"))
+            if item.get("edited_at") is not None:
+                item["edited_at"] = _norm_ts(item.get("edited_at"))
+            if item.get("deleted_at") is not None:
+                item["deleted_at"] = _norm_ts(item.get("deleted_at"))
+            messages.append(item)
+        last_doc = docs[-1]
+        if len(docs) < batch_size:
+            break
+
+    messages.sort(key=lambda m: (m.get("sent_at") or m.get("updated_at") or "", int(m.get("message_id") or 0) if str(m.get("message_id") or "").isdigit() else 0))
+
+    date_span = ""
+    if messages:
+        first_dt = (messages[0].get("sent_at") or "")[:10]
+        last_dt = (messages[-1].get("sent_at") or "")[:10]
+        if first_dt or last_dt:
+            date_span = f"{first_dt} → {last_dt}"
 
     export_payload = {
         "exported_at": datetime.now(timezone.utc).isoformat(),
         "user": user_data,
         "total_messages": len(messages),
+        "date_span": date_span,
         "messages": messages,
     }
 
@@ -517,13 +558,17 @@ def build_user_backup_zip(user_id: str) -> bytes:
 <title>Offline Backup — {safe_display_name}</title>
 <style>
   body {{ margin:0; padding:24px 8%; background:#0a0e0a; color:#c9f5d1; font-family:ui-monospace,Consolas,monospace; }}
-  .hdr {{ border-bottom:1px solid #1d2e1d; padding-bottom:14px; margin-bottom:18px; }}
+  .hdr {{ border-bottom:1px solid #1d2e1d; padding-bottom:14px; margin-bottom:18px; position:sticky; top:0; background:#0a0e0a; z-index:5; }}
   .hdr h1 {{ margin:0 0 6px; color:#33ff66; font-size:18px; }}
-  .hdr .meta {{ color:#4d7a58; font-size:12px; }}
+  .hdr .meta {{ color:#4d7a58; font-size:12px; margin-bottom:10px; }}
+  #filter-bar {{ display:flex; gap:8px; flex-wrap:wrap; }}
+  #q {{ flex:1; min-width:180px; padding:7px 10px; background:#0d130d; border:1px solid #1d2e1d; color:#33ff66; font-family:inherit; font-size:12px; outline:none; }}
+  #count-note {{ font-size:11.5px; color:#4d7a58; align-self:center; }}
+  .day {{ text-align:center; color:#4d7a58; font-size:11px; margin:16px 0 8px; }}
   .row {{ display:flex; margin-bottom:8px; }}
   .row.out {{ justify-content:flex-end; }}
   .row.call {{ justify-content:center; }}
-  .bubble {{ max-width:70%; padding:8px 12px; border:1px solid #1d2e1d; border-radius:3px; background:#10240f; font-size:13.5px; line-height:1.45; white-space:pre-wrap; }}
+  .bubble {{ max-width:70%; padding:8px 12px; border:1px solid #1d2e1d; border-radius:3px; background:#10240f; font-size:13.5px; line-height:1.45; white-space:pre-wrap; word-break:break-word; }}
   .row.in .bubble {{ background:#2a1414; border-left:3px solid #ff5c5c; }}
   .row.out .bubble {{ border-right:3px solid #33ff66; }}
   .row.call .bubble {{ background:#111927; border-color:#2b4162; color:#7dd3fc; font-size:12px; }}
@@ -535,41 +580,72 @@ def build_user_backup_zip(user_id: str) -> bytes:
 <body>
   <div class="hdr">
     <h1>📦 Offline Chat Backup: {safe_display_name}</h1>
-    <div class="meta">User ID: {html_escape.escape(str(user_id))} | Username: @{safe_username} | Phone: {safe_phone} | Total Events: {len(messages)} | Exported: {export_payload['exported_at']}</div>
+    <div class="meta">User ID: {html_escape.escape(str(user_id))} | Username: @{safe_username} | Phone: {safe_phone} | Total Events: {len(messages)} | Range: {html_escape.escape(date_span or '-')} | Exported: {export_payload['exported_at']}</div>
+    <div id="filter-bar">
+      <input type="text" id="q" placeholder="search messages in backup...">
+      <span id="count-note">{len(messages)} events</span>
+    </div>
   </div>
   <div id="timeline"></div>
   <script>
     const DATA = {safe_json_embed};
     const box = document.getElementById("timeline");
-    DATA.messages.forEach(m => {{
-      const row = document.createElement("div");
-      const isCall = m.kind === "call";
-      row.className = "row " + (isCall ? "call" : (m.direction === "outgoing" ? "out" : "in"));
-      const b = document.createElement("div");
-      b.className = "bubble";
-      if (m.media_key || m.media_url) {{
-        const mr = document.createElement("div");
-        mr.className = "media-ref";
-        mr.textContent = "[" + (m.media_type || "media") + "] " + (m.media_key || m.media_url);
-        b.appendChild(mr);
-      }}
-      if (m.text) {{
-        const t = document.createElement("div");
-        t.textContent = m.text;
-        b.appendChild(t);
-      }}
-      if (m.deleted) {{
-        const d = document.createElement("div");
-        d.className = "tag";
-        d.textContent = "deleted at " + (m.deleted_at || "");
-        b.appendChild(d);
-      }}
-      const tm = document.createElement("div");
-      tm.className = "time";
-      tm.textContent = (m.sent_at || "") + (m.edited_at ? " (edited)" : "");
-      b.appendChild(tm);
-      row.appendChild(b);
-      box.appendChild(row);
+    const qInput = document.getElementById("q");
+    const countNote = document.getElementById("count-note");
+    function render(filterText) {{
+      const q = (filterText || "").toLowerCase();
+      const frag = document.createDocumentFragment();
+      let shown = 0, lastDay = "";
+      DATA.messages.forEach(m => {{
+        const txt = (m.text || "").toLowerCase();
+        if (q && !txt.includes(q)) return;
+        shown++;
+        const day = (m.sent_at || "").slice(0, 10);
+        if (day && day !== lastDay) {{
+          const dd = document.createElement("div");
+          dd.className = "day";
+          dd.textContent = "── " + day + " ──";
+          frag.appendChild(dd);
+          lastDay = day;
+        }}
+        const row = document.createElement("div");
+        const isCall = m.kind === "call";
+        row.className = "row " + (isCall ? "call" : (m.direction === "outgoing" ? "out" : "in"));
+        const b = document.createElement("div");
+        b.className = "bubble";
+        if (m.media_key || m.media_url) {{
+          const mr = document.createElement("div");
+          mr.className = "media-ref";
+          mr.textContent = "[" + (m.media_type || "media") + "] " + (m.media_key || m.media_url);
+          b.appendChild(mr);
+        }}
+        if (m.text) {{
+          const t = document.createElement("div");
+          t.textContent = m.text;
+          b.appendChild(t);
+        }}
+        if (m.deleted) {{
+          const d = document.createElement("div");
+          d.className = "tag";
+          d.textContent = "deleted at " + (m.deleted_at || "");
+          b.appendChild(d);
+        }}
+        const tm = document.createElement("div");
+        tm.className = "time";
+        tm.textContent = (m.sent_at || "") + (m.edited_at ? " (edited)" : "");
+        b.appendChild(tm);
+        row.appendChild(b);
+        frag.appendChild(row);
+      }});
+      box.innerHTML = "";
+      box.appendChild(frag);
+      countNote.textContent = shown + " / " + DATA.messages.length + " events";
+    }}
+    render("");
+    let tmr = null;
+    qInput.addEventListener("input", () => {{
+      clearTimeout(tmr);
+      tmr = setTimeout(() => render(qInput.value), 160);
     }});
   </script>
 </body>
@@ -818,8 +894,15 @@ class StatusHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(zip_bytes)
             except Exception as e:
+                err_msg = str(e)
                 log.error("/api/backup/user failed:\n%s", traceback.format_exc())
-                self._send_json({"error": str(e)}, status=500)
+                if "Quota exceeded" in err_msg or "ResourceExhausted" in err_msg or "429" in err_msg:
+                    self._send_json(
+                        {"error": "Firestore daily read quota exceeded (resets ~1:30 PM IST). Please retry after reset."},
+                        status=429,
+                    )
+                else:
+                    self._send_json({"error": err_msg}, status=500)
             return
 
         if path == "/api/user/media-lock":
