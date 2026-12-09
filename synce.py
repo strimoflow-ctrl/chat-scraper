@@ -19,6 +19,7 @@ Env vars required:
   RTDB_CRED_JSON      = new Firebase RTDB service account JSON (or path)
   FIREBASE_DB_URL     = optional (auto-detected from RTDB project_id if omitted)
 """
+import gc
 import json
 import logging
 import os
@@ -39,10 +40,11 @@ log = logging.getLogger("synce")
 OLD_CRED_RAW = os.environ["FIREBASE_CRED_JSON"]
 NEW_CRED_RAW = os.environ["RTDB_CRED_JSON"]
 
-BATCH_SIZE = 400
+BATCH_SIZE = 250
 QUOTA_WAIT_SECONDS = 600  # 10 minutes
 MAX_DP_HISTORY = 30
 MAX_GALLERY_ITEMS = 200
+RAM_YIELD_LIMIT_MB = 390.0
 PRIORITY_USER_IDS = [x.strip() for x in os.environ.get("SYNC_PRIORITY_USERS", "8209806146").split(",") if x.strip()]
 USERS_ONLY_MODE = ("--users-only" in sys.argv) or (os.environ.get("SYNC_USERS_ONLY", "").lower() in ("1", "true", "yes"))
 MANAGED_MODE = os.environ.get("SYNCE_MANAGED") == "1"
@@ -57,6 +59,36 @@ SYNC_STATUS = {
     "last_error": None,
     "updated_at": datetime.now(timezone.utc).isoformat(),
 }
+
+
+def get_container_mem_mb() -> float:
+    for cg_path in (
+        "/sys/fs/cgroup/memory.current",
+        "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+    ):
+        try:
+            with open(cg_path, "r", encoding="utf-8") as f:
+                val = int(f.read().strip())
+            if val > 0:
+                return round(val / (1024 * 1024), 1)
+        except Exception:
+            pass
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024.0, 1)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _yield_if_ram_high():
+    ram_mb = get_container_mem_mb()
+    if ram_mb >= RAM_YIELD_LIMIT_MB:
+        gc.collect()
+        log.warning("Container RAM at %s MB (>= %s MB) — yielding 8s to prioritize live archiver", ram_mb, RAM_YIELD_LIMIT_MB)
+        time.sleep(8)
 
 
 def _load_cred_dict(raw: str) -> dict:
@@ -279,6 +311,7 @@ def sync_loop():
             state_users = {}
 
         # Phase 1: Sync ALL user profiles/DPs/galleries first (very few Firestore reads!)
+        user_ids = [str(udoc.id) for udoc in user_docs]
         if not meta_now.get("users_synced"):
             log.info("Phase 1: Syncing %s user profiles into new RTDB...", len(user_docs))
             for udoc in user_docs:
@@ -288,6 +321,10 @@ def sync_loop():
             SYNC_STATUS["users_synced"] = True
             _persist_meta()
             log.info("Phase 1 complete: all %s user profiles merged into RTDB.", len(user_docs))
+
+        # Drop Firestore user snapshots from RAM before Phase 2
+        del user_docs
+        gc.collect()
 
         if USERS_ONLY_MODE:
             log.info("--users-only / SYNC_USERS_ONLY enabled; finished syncing user profiles.")
@@ -299,15 +336,14 @@ def sync_loop():
 
         # Phase 2: Sync messages per user (PRIORITY_USER_IDS first, then remaining users)
         priority_rank = {uid: idx for idx, uid in enumerate(PRIORITY_USER_IDS)}
-        ordered_users = sorted(
-            user_docs,
-            key=lambda d: (0, priority_rank[str(d.id)]) if str(d.id) in priority_rank else (1, str(d.id)),
+        ordered_uids = sorted(
+            user_ids,
+            key=lambda u: (0, priority_rank[u]) if u in priority_rank else (1, u),
         )
         log.info("Phase 2 order prepared (priority users first: %s)", PRIORITY_USER_IDS)
 
         all_done = True
-        for udoc in ordered_users:
-            uid = str(udoc.id)
+        for uid in ordered_uids:
             ustate = state_users.get(uid) if isinstance(state_users.get(uid), dict) else {}
             if ustate.get("done"):
                 continue
@@ -319,8 +355,10 @@ def sync_loop():
             last_snap = None
             user_synced = int(ustate.get("synced_count") or 0)
             msgs_col = fs.collection("users").document(uid).collection("messages")
+            batch_num = 0
 
             while True:
+                _yield_if_ram_high()
                 try:
                     if last_doc_id and last_snap is None:
                         last_snap = msgs_col.document(str(last_doc_id)).get()
@@ -346,6 +384,7 @@ def sync_loop():
                     SYNC_STATUS["users_done"] += 1
                     _persist_meta()
                     log.info("Completed user %s (%s messages synced)", uid, user_synced)
+                    gc.collect()
                     break
 
                 write_patch = {}
@@ -364,6 +403,11 @@ def sync_loop():
                 last_snap = docs[-1]
                 last_doc_id = last_snap.id
                 is_user_finished = len(docs) < BATCH_SIZE
+                del write_patch, docs
+                batch_num += 1
+                if batch_num % 5 == 0:
+                    gc.collect()
+
                 rtdb.reference(f"_sync_state/users/{uid}", app=new_app).update({
                     "done": is_user_finished,
                     "last_doc_id": last_doc_id,
@@ -375,9 +419,10 @@ def sync_loop():
                     SYNC_STATUS["users_done"] += 1
                     _persist_meta()
                     log.info("Completed user %s (%s messages synced)", uid, user_synced)
+                    gc.collect()
                     break
 
-        if all_done or SYNC_STATUS["users_done"] >= len(user_docs):
+        if all_done or SYNC_STATUS["users_done"] >= len(ordered_uids):
             SYNC_STATUS["state"] = "completed"
             SYNC_STATUS["completed"] = True
             _persist_meta()

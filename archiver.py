@@ -95,11 +95,13 @@ SESSION_SECRET = (
 START_TIME = datetime.now(timezone.utc)
 INDEX_HTML_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 PAGE_SIZE = 50
-# Bounded for Render 512MB RAM free tier
-MAX_CACHED_CHATS = 40
+# Bounded for Render 512MB RAM free tier (leaves headroom for synce.py too)
+MAX_CACHED_CHATS = 25
 MAX_CACHE_MSGS_PER_USER = 100
-MAX_MSG_INDEX = 25000
-MAX_PROFILE_SYNC_CACHE = 5000
+MAX_MSG_INDEX = 15000
+MAX_PROFILE_SYNC_CACHE = 3000
+RAM_SOFT_LIMIT_MB = 360.0
+RAM_HARD_LIMIT_MB = 420.0
 MAX_MEDIA_BYTES = 30 * 1024 * 1024  # 30 MB streamed via temp file
 MAX_DP_HISTORY = 30
 MAX_GALLERY_ITEMS = 200
@@ -141,6 +143,52 @@ def resolve_rtdb_url(cred_dict: dict) -> str:
 FIREBASE_DB_URL = resolve_rtdb_url(_cred_dict)
 firebase_admin.initialize_app(cred, {"databaseURL": FIREBASE_DB_URL})
 DB_MODE = "rtdb"
+
+
+def get_container_mem_mb() -> float:
+    """Reads Linux cgroup container RAM (Render) with /proc/self/status fallback."""
+    for cg_path in (
+        "/sys/fs/cgroup/memory.current",
+        "/sys/fs/cgroup/memory/memory.usage_in_bytes",
+    ):
+        try:
+            with open(cg_path, "r", encoding="utf-8") as f:
+                val = int(f.read().strip())
+            if val > 0:
+                return round(val / (1024 * 1024), 1)
+        except Exception:
+            pass
+    try:
+        with open("/proc/self/status", "r", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    kb = int(line.split()[1])
+                    return round(kb / 1024.0, 1)
+    except Exception:
+        pass
+    return 0.0
+
+
+def enforce_ram_budget(force_check: bool = False):
+    """Automatically trims non-essential RAM caches if Render container nears 512MB."""
+    ram_mb = get_container_mem_mb()
+    if ram_mb <= 0 and not force_check:
+        return ram_mb
+    if ram_mb >= RAM_HARD_LIMIT_MB:
+        with CACHE_LOCK:
+            MSGS_CACHE.clear()
+            while len(MSG_TO_USER) > 2000:
+                MSG_TO_USER.popitem(last=False)
+        gc.collect()
+        log.warning("RAM guard (%s MB >= %s MB): cleared MSGS_CACHE & ran GC", ram_mb, RAM_HARD_LIMIT_MB)
+    elif ram_mb >= RAM_SOFT_LIMIT_MB:
+        with CACHE_LOCK:
+            while len(MSGS_CACHE) > 10:
+                MSGS_CACHE.popitem(last=False)
+            while len(MSG_TO_USER) > 5000:
+                MSG_TO_USER.popitem(last=False)
+        gc.collect()
+    return ram_mb
 
 
 def _norm_ts(val) -> str:
@@ -326,7 +374,7 @@ MSG_TO_USER = OrderedDict()         # int(msg_id) -> int(user_id) (bounded)
 PROFILE_SYNCED_AT = OrderedDict()   # int(user_id) -> unix timestamp (bounded)
 SSE_SUBSCRIBERS = set()
 SSE_LOCK = threading.Lock()
-DB_EXECUTOR = ThreadPoolExecutor(max_workers=4, thread_name_prefix="io")
+DB_EXECUTOR = ThreadPoolExecutor(max_workers=3, thread_name_prefix="io")
 METRICS = {
     "saved_messages": 0,
     "saved_calls": 0,
@@ -803,6 +851,7 @@ class StatusHandler(BaseHTTPRequestHandler):
                     "db_mode": DB_MODE,
                     "started_at": START_TIME.isoformat(),
                     "uptime_seconds": int(uptime.total_seconds()),
+                    "ram_mb": get_container_mem_mb(),
                     "cached_users": len(USERS_CACHE),
                     "cached_chats": len(MSGS_CACHE),
                     "queue_pending": qsize,
@@ -1571,6 +1620,7 @@ async def enqueue_job(kind: str, payload):
 
 async def ingest_worker(worker_id: int):
     """Non-blocking background worker ensuring zero dropped chats under heavy load."""
+    processed = 0
     while True:
         kind, payload = await INGEST_QUEUE.get()
         try:
@@ -1585,6 +1635,9 @@ async def ingest_worker(worker_id: int):
                 await handle_edit_job(event, peer)
             elif kind == "delete":
                 await handle_delete_job(payload)
+            processed += 1
+            if processed % 20 == 0:
+                enforce_ram_budget()
         except FloodWaitError as fw:
             log.warning("Worker %s hit Telegram FloodWait (%ss)", worker_id, fw.seconds)
             await asyncio.sleep(min(fw.seconds + 1, 60))
