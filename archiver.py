@@ -3,6 +3,7 @@ import gc
 import hashlib
 import hmac
 import html as html_escape
+import inspect
 import io
 import json
 import logging
@@ -1704,7 +1705,9 @@ async def main():
     INGEST_QUEUE = asyncio.Queue(maxsize=2000)
     workers = [asyncio.create_task(ingest_worker(i)) for i in range(3)]
     try:
-        await client.start()
+        start_res = client.start()
+        if inspect.isawaitable(start_res):
+            await start_res
         me = await client.get_me()
         log.info("Archiver running as %s (id=%s) | DB=%s | R2=%s/%s", me.username or me.first_name, me.id, DB_MODE, R2_ENDPOINT_URL, R2_BUCKET_NAME)
         try:
@@ -1712,7 +1715,9 @@ async def main():
             log.info("Caught up on missed updates.")
         except Exception as e:
             log.warning("catch_up failed (continuing anyway): %s", e)
-        await client.run_until_disconnected()
+        disc_res = client.run_until_disconnected()
+        if inspect.isawaitable(disc_res):
+            await disc_res
     finally:
         for w in workers:
             w.cancel()

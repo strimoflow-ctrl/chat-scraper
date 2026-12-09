@@ -116,10 +116,11 @@
   }
   .day-divider::before, .day-divider::after { content: "── "; }
   .day-divider::after { content: " ──"; }
-  .msg-row { display: flex; margin-bottom: 6px; animation: msg-in 0.22s ease-out; }
+  .msg-row { display: flex; margin-bottom: 6px; }
+  .msg-row.new-live { animation: msg-in 0.24s cubic-bezier(0.22, 1, 0.36, 1); }
   .msg-row.out { justify-content: flex-end; }
   @keyframes msg-in {
-    from { opacity: 0; transform: translateY(6px); }
+    from { opacity: 0; transform: translateY(8px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .bubble {
@@ -311,49 +312,60 @@
   #lock-submit:hover { border-color: var(--green-dim); }
   #lock-error { color: var(--accent-in); font-size: 12px; margin-top: 12px; min-height: 16px; }
 
-  /* ---------------- Hacker Boot Animation ---------------- */
+  /* ---------------- Hacker Boot Animation (4s) ---------------- */
   #boot-overlay {
-    position: fixed; inset: 0; z-index: 250; background: #040804;
+    position: fixed; inset: 0; z-index: 250; background: #030704;
     display: flex; align-items: center; justify-content: center;
-    overflow: hidden; transition: opacity 0.38s ease, transform 0.38s ease;
+    overflow: hidden; transition: opacity 0.45s ease, transform 0.45s ease;
   }
-  #boot-overlay.fade-out { opacity: 0; transform: scale(1.03); pointer-events: none; }
-  #boot-matrix { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.42; }
+  #boot-overlay.fade-out { opacity: 0; transform: scale(1.04); pointer-events: none; }
+  #boot-matrix { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.48; }
+  #boot-grid {
+    position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(rgba(51,255,102,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(51,255,102,0.03) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
   #boot-scanbeam {
-    position: absolute; left: 0; right: 0; height: 2px; top: -4px;
-    background: linear-gradient(90deg, transparent, rgba(51,255,102,0.55), transparent);
-    box-shadow: 0 0 14px rgba(51,255,102,0.5);
-    animation: scanbeam 2.1s linear infinite; z-index: 1; pointer-events: none;
+    position: absolute; left: 0; right: 0; height: 3px; top: -4px;
+    background: linear-gradient(90deg, transparent, rgba(51,255,102,0.75), transparent);
+    box-shadow: 0 0 18px rgba(51,255,102,0.65);
+    animation: scanbeam 2.2s linear infinite; z-index: 1; pointer-events: none;
   }
   @keyframes scanbeam { from { top: -4px; } to { top: 100%; } }
   #boot-terminal {
-    position: relative; z-index: 2; width: 420px; max-width: 92vw;
-    background: rgba(7, 13, 8, 0.92); border: 1px solid var(--green-dim);
-    box-shadow: 0 0 36px rgba(51, 255, 102, 0.2), inset 0 0 24px rgba(51, 255, 102, 0.04);
-    padding: 20px 22px 16px; border-radius: 3px; backdrop-filter: blur(4px);
+    position: relative; z-index: 2; width: 450px; max-width: 92vw;
+    background: rgba(6, 12, 7, 0.93); border: 1px solid var(--green-dim);
+    box-shadow: 0 0 42px rgba(51, 255, 102, 0.22), inset 0 0 28px rgba(51, 255, 102, 0.05);
+    padding: 20px 22px 16px; border-radius: 3px; backdrop-filter: blur(5px);
   }
   #boot-terminal::before, #boot-terminal::after {
-    content: ""; position: absolute; width: 12px; height: 12px; border-color: var(--green); border-style: solid;
+    content: ""; position: absolute; width: 14px; height: 14px; border-color: var(--green); border-style: solid;
   }
   #boot-terminal::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
   #boot-terminal::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
   #boot-hdr {
     display: flex; justify-content: space-between; align-items: center;
     font-size: 12px; color: var(--green); letter-spacing: 1.8px; font-weight: 700;
-    text-shadow: 0 0 8px rgba(51,255,102,0.45);
+    text-shadow: 0 0 10px rgba(51,255,102,0.55);
     border-bottom: 1px solid var(--border); padding-bottom: 9px; margin-bottom: 10px;
   }
   #boot-telem {
-    display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 11px; font-size: 10px; color: var(--green-dim);
+    display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 10px; font-size: 10px; color: var(--green-dim);
   }
   #boot-telem span {
-    border: 1px solid var(--border); padding: 2px 6px; background: rgba(51,255,102,0.04);
+    border: 1px solid var(--border); padding: 2px 6px; background: rgba(51,255,102,0.05);
   }
-  #boot-lines { font-size: 12px; line-height: 1.7; min-height: 86px; color: var(--text); }
-  .boot-line { opacity: 0; transform: translateX(-8px); transition: opacity 0.18s ease, transform 0.18s ease; }
+  #boot-hex {
+    font-size: 10px; color: var(--green-faint); margin-bottom: 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: 0.7px;
+  }
+  #boot-lines { font-size: 12px; line-height: 1.72; min-height: 105px; color: var(--text); }
+  .boot-line { opacity: 0; transform: translateX(-8px); transition: opacity 0.22s ease, transform 0.22s ease; }
   .boot-line.show { opacity: 1; transform: translateX(0); }
-  .boot-ok { color: var(--green); font-weight: 700; text-shadow: 0 0 6px rgba(51,255,102,0.4); }
-  .boot-cursor { display: inline-block; width: 7px; height: 12px; background: var(--green); vertical-align: middle; margin-left: 4px; animation: blinkc 0.6s steps(1) infinite; }
+  .boot-ok { color: var(--green); font-weight: 700; text-shadow: 0 0 6px rgba(51,255,102,0.45); }
+  .boot-cursor { display: inline-block; width: 7px; height: 12px; background: var(--green); vertical-align: middle; margin-left: 4px; animation: blinkc 0.55s steps(1) infinite; }
   @keyframes blinkc { 50% { opacity: 0; } }
   #boot-bar-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
   #boot-bar-wrap {
@@ -361,10 +373,10 @@
     border-radius: 2px; overflow: hidden;
   }
   #boot-bar-fill {
-    height: 100%; width: 0%; background: linear-gradient(90deg, #1f9c3f, #33ff66);
-    box-shadow: 0 0 12px var(--green); transition: width 0.25s ease-out;
+    height: 100%; width: 0%; background: linear-gradient(90deg, #1f9c3f, #33ff66, #b8ffcc);
+    box-shadow: 0 0 12px var(--green);
   }
-  #boot-pct { font-size: 11px; color: var(--green); min-width: 36px; text-align: right; font-weight: 600; }
+  #boot-pct { font-size: 11px; color: var(--green); min-width: 38px; text-align: right; font-weight: 700; }
   #boot-skip { margin-top: 9px; font-size: 10px; color: var(--green-faint); text-align: right; letter-spacing: 0.5px; }
 
   /* ---------------- Mobile ---------------- */
@@ -387,28 +399,31 @@
 
 <div id="boot-overlay" title="Click to skip">
   <canvas id="boot-matrix"></canvas>
+  <div id="boot-grid"></div>
   <div id="boot-scanbeam"></div>
   <div id="boot-terminal">
     <div id="boot-hdr">
       <span id="boot-title">CRV // ARCHIVE_NODE</span>
-      <span>[ONLINE]</span>
+      <span>[SEC_BOOT]</span>
     </div>
     <div id="boot-telem">
       <span>VAULT: R2_PRIVATE</span>
-      <span>CACHE: RAM_LRU</span>
-      <span>FEED: SSE_LIVE</span>
+      <span>DB: RTDB_LIVE</span>
+      <span>GUARD: 512M_LRU</span>
     </div>
+    <div id="boot-hex">0x00A4 // initializing cipher stream...</div>
     <div id="boot-lines">
       <div class="boot-line" id="bl-1"><span class="boot-ok">[OK]</span> handshake(r2://private-vault)</div>
-      <div class="boot-line" id="bl-2"><span class="boot-ok">[OK]</span> mount(render_ram_cache) + sse_bus</div>
-      <div class="boot-line" id="bl-3"><span class="boot-ok">[OK]</span> verify_cookie_gate() -&gt; READY</div>
-      <div class="boot-line" id="bl-4"><span class="boot-ok">&gt;</span> launching root@archive:~$<span class="boot-cursor"></span></div>
+      <div class="boot-line" id="bl-2"><span class="boot-ok">[OK]</span> mount(rtdb_cache) + sse_event_bus</div>
+      <div class="boot-line" id="bl-3"><span class="boot-ok">[OK]</span> verify_cookie_gate() -&gt; ENFORCED</div>
+      <div class="boot-line" id="bl-4"><span class="boot-ok">[OK]</span> sync_streams &amp; call_logger active</div>
+      <div class="boot-line" id="bl-5"><span class="boot-ok">&gt;</span> launching root@archive:~$<span class="boot-cursor"></span></div>
     </div>
     <div id="boot-bar-row">
       <div id="boot-bar-wrap"><div id="boot-bar-fill"></div></div>
       <div id="boot-pct">0%</div>
     </div>
-    <div id="boot-skip">tap anywhere to bypass</div>
+    <div id="boot-skip">tap anywhere to skip</div>
   </div>
 </div>
 
@@ -642,6 +657,7 @@
     });
 
     const list = document.getElementById("chat-list");
+    const prevScroll = list.scrollTop;
     list.innerHTML = "";
 
     users.forEach(u => {
@@ -681,6 +697,7 @@
       list.appendChild(item);
     });
 
+    list.scrollTop = prevScroll;
     applySearchFilter();
   }
 
@@ -912,94 +929,138 @@
     return link;
   }
 
+  function buildMessageRowEl(m, animateLive) {
+    if (m.kind === "call") {
+      const row = document.createElement("div");
+      row.className = "msg-row call" + (animateLive ? " new-live" : "");
+      row.dataset.msgId = m.message_id;
+      row.dataset.day = fmtDay(m.sent_at);
+      const pill = document.createElement("div");
+      const isMissed = m.call_status === "missed" || m.call_status === "busy";
+      pill.className = "call-pill" + (isMissed ? " missed" : "");
+      const txtSpan = document.createElement("span");
+      txtSpan.textContent = m.text || ((m.call_type === "video" ? "Video Call" : "Audio Call") + " (" + (m.call_status || "ended") + ")");
+      const timeSpan = document.createElement("span");
+      timeSpan.className = "call-time";
+      timeSpan.textContent = fmtTime(m.sent_at);
+      pill.appendChild(txtSpan);
+      pill.appendChild(timeSpan);
+      row.appendChild(pill);
+      return row;
+    }
+
+    const row = document.createElement("div");
+    row.className = "msg-row " + (m.direction === "outgoing" ? "out" : "in") + (animateLive ? " new-live" : "");
+    row.dataset.msgId = m.message_id;
+    row.dataset.day = fmtDay(m.sent_at);
+
+    const bubble = document.createElement("div");
+    bubble.className = "bubble " + (m.direction === "outgoing" ? "out" : "in");
+
+    if (m.reply_preview) {
+      const rp = document.createElement("div");
+      rp.className = "reply-preview";
+      const rpHasMedia = !!(m.reply_preview.media_key || m.reply_preview.media_url);
+      rp.textContent = rpHasMedia
+        ? mediaTagLabel(m.reply_preview.media_type) + " " + (m.reply_preview.text || "")
+        : (m.reply_preview.text || "(empty message)");
+      rp.addEventListener("click", () => {
+        const target = document.querySelector('[data-msg-id="' + m.reply_to_id + '"]');
+        if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
+      });
+      bubble.appendChild(rp);
+    } else if (m.reply_to_id) {
+      const rp = document.createElement("div");
+      rp.className = "reply-preview";
+      rp.textContent = "original message not available";
+      bubble.appendChild(rp);
+    }
+
+    const mediaNode = renderMediaBubbleEl(m);
+    if (mediaNode) bubble.appendChild(mediaNode);
+
+    if (m.text) {
+      const txt = document.createElement("div");
+      txt.className = "bubble-text";
+      txt.textContent = m.text;
+      bubble.appendChild(txt);
+    }
+
+    const meta = document.createElement("div");
+    meta.className = "bubble-meta";
+    if (m.edited_at) {
+      const tag = document.createElement("span");
+      tag.textContent = "edited";
+      meta.appendChild(tag);
+    }
+    const time = document.createElement("span");
+    time.textContent = fmtTime(m.sent_at);
+    meta.appendChild(time);
+    bubble.appendChild(meta);
+
+    row.appendChild(bubble);
+    return row;
+  }
+
   function renderMessages(msgsEl, msgs, opts) {
     const keepScroll = opts && opts.keepScroll;
     const wasAtBottom = !keepScroll && (msgsEl.scrollTop + msgsEl.clientHeight >= msgsEl.scrollHeight - 40);
-    msgsEl.innerHTML = "";
+    const frag = document.createDocumentFragment();
     let lastDay = null;
 
     msgs.forEach(m => {
       const day = fmtDay(m.sent_at);
-      if (day !== lastDay) {
+      if (day && day !== lastDay) {
         const divider = document.createElement("div");
         divider.className = "day-divider";
         divider.textContent = day;
-        msgsEl.appendChild(divider);
+        frag.appendChild(divider);
         lastDay = day;
       }
-
-      if (m.kind === "call") {
-        const row = document.createElement("div");
-        row.className = "msg-row call";
-        row.dataset.msgId = m.message_id;
-        const pill = document.createElement("div");
-        const isMissed = m.call_status === "missed" || m.call_status === "busy";
-        pill.className = "call-pill" + (isMissed ? " missed" : "");
-        const txtSpan = document.createElement("span");
-        txtSpan.textContent = m.text || ((m.call_type === "video" ? "Video Call" : "Audio Call") + " (" + (m.call_status || "ended") + ")");
-        const timeSpan = document.createElement("span");
-        timeSpan.className = "call-time";
-        timeSpan.textContent = fmtTime(m.sent_at);
-        pill.appendChild(txtSpan);
-        pill.appendChild(timeSpan);
-        row.appendChild(pill);
-        msgsEl.appendChild(row);
-        return;
-      }
-
-      const row = document.createElement("div");
-      row.className = "msg-row " + (m.direction === "outgoing" ? "out" : "in");
-
-      const bubble = document.createElement("div");
-      bubble.className = "bubble " + (m.direction === "outgoing" ? "out" : "in");
-
-      if (m.reply_preview) {
-        const rp = document.createElement("div");
-        rp.className = "reply-preview";
-        const rpHasMedia = !!(m.reply_preview.media_key || m.reply_preview.media_url);
-        rp.textContent = rpHasMedia
-          ? mediaTagLabel(m.reply_preview.media_type) + " " + (m.reply_preview.text || "")
-          : (m.reply_preview.text || "(empty message)");
-        rp.addEventListener("click", () => {
-          const target = document.querySelector('[data-msg-id="' + m.reply_to_id + '"]');
-          if (target) target.scrollIntoView({ block: "center", behavior: "smooth" });
-        });
-        bubble.appendChild(rp);
-      } else if (m.reply_to_id) {
-        const rp = document.createElement("div");
-        rp.className = "reply-preview";
-        rp.textContent = "original message not available";
-        bubble.appendChild(rp);
-      }
-
-      const mediaNode = renderMediaBubbleEl(m);
-      if (mediaNode) bubble.appendChild(mediaNode);
-
-      if (m.text) {
-        const txt = document.createElement("div");
-        txt.className = "bubble-text";
-        txt.textContent = m.text;
-        bubble.appendChild(txt);
-      }
-
-      const meta = document.createElement("div");
-      meta.className = "bubble-meta";
-      if (m.edited_at) {
-        const tag = document.createElement("span");
-        tag.textContent = "edited";
-        meta.appendChild(tag);
-      }
-      const time = document.createElement("span");
-      time.textContent = fmtTime(m.sent_at);
-      meta.appendChild(time);
-      bubble.appendChild(meta);
-
-      row.appendChild(bubble);
-      row.dataset.msgId = m.message_id;
-      msgsEl.appendChild(row);
+      frag.appendChild(buildMessageRowEl(m, false));
     });
 
+    msgsEl.innerHTML = "";
+    msgsEl.appendChild(frag);
     if (wasAtBottom) msgsEl.scrollTop = msgsEl.scrollHeight;
+  }
+
+  function upsertLiveMessageDOM(msgsEl, m) {
+    if (!msgsEl || !m) return;
+    const wasAtBottom = msgsEl.scrollTop + msgsEl.clientHeight >= msgsEl.scrollHeight - 60;
+    const existing = msgsEl.querySelector('[data-msg-id="' + m.message_id + '"]');
+    if (existing) {
+      // Edit / delete update: patch ONLY that row cleanly with zero flicker
+      existing.replaceWith(buildMessageRowEl(m, false));
+      return;
+    }
+
+    // Check if this message belongs at the bottom chronologically
+    const ordered = sortedOpenMessages();
+    const isLatest = !ordered.length || ordered[ordered.length - 1].message_id === m.message_id;
+    if (!isLatest) {
+      // Out-of-order historical backfill: preserve existing scroll cleanly
+      const prevH = msgsEl.scrollHeight;
+      const prevTop = msgsEl.scrollTop;
+      renderMessages(msgsEl, ordered, { keepScroll: true });
+      msgsEl.scrollTop = msgsEl.scrollHeight - prevH + prevTop;
+      return;
+    }
+
+    const allRows = msgsEl.querySelectorAll(".msg-row");
+    const lastRow = allRows.length ? allRows[allRows.length - 1] : null;
+    const lastDay = lastRow ? (lastRow.dataset.day || "") : "";
+    const day = fmtDay(m.sent_at);
+    if (day && day !== lastDay) {
+      const divider = document.createElement("div");
+      divider.className = "day-divider";
+      divider.textContent = day;
+      msgsEl.appendChild(divider);
+    }
+    msgsEl.appendChild(buildMessageRowEl(m, true));
+    if (wasAtBottom) {
+      msgsEl.scrollTo({ top: msgsEl.scrollHeight, behavior: "smooth" });
+    }
   }
 
   let loadingOlder = false;
@@ -1110,10 +1171,18 @@
       renderProfileGallery();
     }
     if (currentUserId && usersCache[currentUserId]) {
-      const pane = document.getElementById("chat-pane");
-      const oldHdr = document.getElementById("chat-header");
-      if (oldHdr && pane) {
-        pane.replaceChild(renderHeader(usersCache[currentUserId]), oldHdr);
+      const u = usersCache[currentUserId];
+      const nameEl = document.getElementById("chat-header-name");
+      const subEl = document.getElementById("chat-header-sub");
+      if (nameEl) {
+        nameEl.textContent = [u.first_name, u.last_name].filter(Boolean).join(" ") || u.username || u.id;
+      }
+      if (subEl) {
+        const subParts = [];
+        if (u.username) subParts.push("@" + u.username);
+        if (u.phone) subParts.push("+" + u.phone);
+        if (u.bio) subParts.push(u.bio);
+        subEl.textContent = subParts.join(" · ");
       }
     }
   }
@@ -1140,7 +1209,7 @@
           const delta = await fetchMessages(currentUserId, openChatCursor ? { after: openChatCursor } : null);
           if (delta.length) {
             applyDelta(delta);
-            renderMessages(activeMsgsEl, sortedOpenMessages());
+            delta.forEach(m => upsertLiveMessageDOM(activeMsgsEl, openChatMessages.get(m.message_id) || m));
           }
         }
       }
@@ -1156,7 +1225,8 @@
         const payload = JSON.parse(ev.data);
         if (payload.user_id === currentUserId && activeMsgsEl && payload.message) {
           applyDelta([payload.message]);
-          renderMessages(activeMsgsEl, sortedOpenMessages());
+          const merged = openChatMessages.get(payload.message.message_id) || payload.message;
+          upsertLiveMessageDOM(activeMsgsEl, merged);
         }
       } catch (e) {}
     });
@@ -1444,17 +1514,20 @@
     }
   });
 
-  // ---------------- Hacker Boot Matrix + Decrypt Intro ----------------
+  // ---------------- Hacker Boot Matrix + Decrypt Intro (4.0s) ----------------
   (function runBootAnimation() {
     const overlay = document.getElementById("boot-overlay");
     const canvas = document.getElementById("boot-matrix");
     const titleEl = document.getElementById("boot-title");
+    const hexEl = document.getElementById("boot-hex");
     const bar = document.getElementById("boot-bar-fill");
     const pctEl = document.getElementById("boot-pct");
     if (!overlay || !canvas) return;
     const ctx = canvas.getContext("2d");
     let animId = null;
     let finished = false;
+    const BOOT_MS = 4000;
+    const startTs = performance.now();
 
     function resize() {
       canvas.width = window.innerWidth;
@@ -1465,75 +1538,81 @@
 
     const fontSize = 14;
     const cols = Math.max(1, Math.floor(canvas.width / fontSize));
-    const drops = Array.from({ length: cols }, () => Math.random() * -24);
-    const speeds = Array.from({ length: cols }, () => 0.7 + Math.random() * 0.9);
-    const chars = "01アイウエオカキクABCDEF#$%*/><";
+    const drops = Array.from({ length: cols }, () => Math.random() * -28);
+    const speeds = Array.from({ length: cols }, () => 0.65 + Math.random() * 0.95);
+    const chars = "01アイウエオカキクサシスABCDEF#$%*/><";
 
-    function draw() {
-      ctx.fillStyle = "rgba(4, 8, 4, 0.14)";
+    function draw(now) {
+      ctx.fillStyle = "rgba(3, 7, 4, 0.13)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.font = fontSize + "px monospace";
       for (let i = 0; i < drops.length; i++) {
         const x = i * fontSize;
         const y = Math.floor(drops[i]) * fontSize;
         const ch = chars[Math.floor(Math.random() * chars.length)];
-        // Bright phosphor head + emerald trail
-        ctx.fillStyle = "#d9ffe0";
+        ctx.fillStyle = "#e3ffe8";
         ctx.fillText(ch, x, y);
         ctx.fillStyle = "#1f9c3f";
         ctx.fillText(chars[(i + Math.floor(drops[i])) % chars.length], x, y - fontSize);
-        if (y > canvas.height && Math.random() > 0.965) drops[i] = 0;
+        if (y > canvas.height && Math.random() > 0.96) drops[i] = 0;
         drops[i] += speeds[i];
       }
+
+      // Smooth progress bar over 3.6s inside the 4.0s intro
+      const pct = Math.min(100, Math.floor(((now - startTs) / 3600) * 100));
+      if (bar) bar.style.width = pct + "%";
+      if (pctEl) pctEl.textContent = pct + "%";
+
       if (!finished) animId = requestAnimationFrame(draw);
     }
     animId = requestAnimationFrame(draw);
 
-    // Scramble -> decrypt title
+    // Scramble -> decrypt title + live cipher hex feed
     const targetTitle = "CRV // ARCHIVE_NODE";
     const glyphs = "01X#%&/=+*";
     let frame = 0;
+    const hexChars = "0123456789ABCDEF";
     const decryptTmr = setInterval(() => {
-      if (finished || !titleEl) { clearInterval(decryptTmr); return; }
+      if (finished) { clearInterval(decryptTmr); return; }
       frame += 1;
-      let out = "";
-      for (let i = 0; i < targetTitle.length; i++) {
-        if (i < frame) out += targetTitle[i];
-        else out += glyphs[Math.floor(Math.random() * glyphs.length)];
+      if (titleEl && frame <= targetTitle.length + 1) {
+        let out = "";
+        for (let i = 0; i < targetTitle.length; i++) {
+          if (i < frame) out += targetTitle[i];
+          else out += glyphs[Math.floor(Math.random() * glyphs.length)];
+        }
+        titleEl.textContent = out;
       }
-      titleEl.textContent = out;
-      if (frame >= targetTitle.length) clearInterval(decryptTmr);
-    }, 38);
-
-    function setProgress(pct, lineId) {
-      if (finished) return;
-      if (lineId) {
-        const el = document.getElementById(lineId);
-        if (el) el.classList.add("show");
+      if (hexEl) {
+        let hx = "0x";
+        for (let j = 0; j < 12; j++) hx += hexChars[Math.floor(Math.random() * 16)];
+        hexEl.textContent = hx + " // cipher_channel: ACTIVE // packet_loss: 0%";
       }
-      if (bar) bar.style.width = pct + "%";
-      if (pctEl) pctEl.textContent = pct + "%";
-    }
+    }, 85);
 
-    setTimeout(() => setProgress(28, "bl-1"), 90);
-    setTimeout(() => setProgress(59, "bl-2"), 370);
-    setTimeout(() => setProgress(86, "bl-3"), 690);
-    setTimeout(() => setProgress(100, "bl-4"), 1020);
+    const stepTimers = [
+      setTimeout(() => document.getElementById("bl-1")?.classList.add("show"), 260),
+      setTimeout(() => document.getElementById("bl-2")?.classList.add("show"), 980),
+      setTimeout(() => document.getElementById("bl-3")?.classList.add("show"), 1820),
+      setTimeout(() => document.getElementById("bl-4")?.classList.add("show"), 2620),
+      setTimeout(() => document.getElementById("bl-5")?.classList.add("show"), 3320),
+    ];
 
     function dismiss() {
       if (finished) return;
       finished = true;
       clearInterval(decryptTmr);
+      stepTimers.forEach(t => clearTimeout(t));
       if (animId) cancelAnimationFrame(animId);
       window.removeEventListener("resize", resize);
       overlay.classList.add("fade-out");
       setTimeout(() => {
         if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
         if (lockScreen && lockScreen.style.display !== "none") lockInput.focus();
-      }, 380);
+      }, 450);
     }
 
-    const timer = setTimeout(dismiss, 1650);
+    const timer = setTimeout(dismiss, BOOT_MS);
     overlay.addEventListener("click", () => { clearTimeout(timer); dismiss(); });
     window.addEventListener("keydown", () => { clearTimeout(timer); dismiss(); }, { once: true });
   })();
