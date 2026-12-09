@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 import traceback
+import types
 import zipfile
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +25,8 @@ from urllib.parse import parse_qs, urlparse
 import boto3
 from botocore.config import Config as BotoConfig
 import firebase_admin
-from firebase_admin import credentials, firestore
+from firebase_admin import credentials, db as rtdb
+import requests
 from telethon import TelegramClient, events
 from telethon.errors import FloodWaitError
 from telethon.sessions import StringSession
@@ -59,7 +61,7 @@ except RuntimeError:
 API_ID = int(os.environ["API_ID"])
 API_HASH = os.environ["API_HASH"]
 SESSION_STRING = os.environ["SESSION_STRING"]
-FIREBASE_CRED = os.environ["FIREBASE_CRED_JSON"]
+RTDB_CRED = os.environ["RTDB_CRED_JSON"]
 
 R2_ACCOUNT_ID_RAW = os.environ["R2_ACCOUNT_ID"].strip()
 R2_ACCESS_KEY_ID = os.environ["R2_ACCESS_KEY_ID"].strip()
@@ -101,13 +103,200 @@ MAX_DP_HISTORY = 30
 MAX_GALLERY_ITEMS = 200
 PROFILE_SYNC_COOLDOWN = 6 * 60 * 60  # 6 hours
 
-# ---------------- Firebase & R2 init ----------------
-if os.path.isfile(FIREBASE_CRED):
-    cred = credentials.Certificate(FIREBASE_CRED)
+# ---------------- Firebase RTDB & R2 init (auto-detects RTDB URL from RTDB_CRED_JSON) ----------------
+if os.path.isfile(RTDB_CRED):
+    with open(RTDB_CRED, "r", encoding="utf-8") as _f:
+        _cred_dict = json.load(_f)
 else:
-    cred = credentials.Certificate(json.loads(FIREBASE_CRED))
-firebase_admin.initialize_app(cred)
-db = firestore.client()
+    _cred_dict = json.loads(RTDB_CRED)
+
+cred = credentials.Certificate(_cred_dict)
+
+
+def resolve_rtdb_url(cred_dict: dict) -> str:
+    explicit = (os.environ.get("FIREBASE_DB_URL") or "").strip().rstrip("/")
+    if explicit:
+        return explicit
+    pid = (cred_dict.get("project_id") or "").strip()
+    if not pid:
+        raise RuntimeError("RTDB_CRED_JSON missing project_id and FIREBASE_DB_URL not set")
+    candidates = [
+        f"https://{pid}-default-rtdb.firebaseio.com",
+        f"https://{pid}-default-rtdb.asia-southeast1.firebasedatabase.app",
+        f"https://{pid}-default-rtdb.europe-west1.firebasedatabase.app",
+    ]
+    for url in candidates:
+        try:
+            r = requests.get(f"{url}/_probe.json", timeout=4)
+            # Locked RTDB returns 401/403 (or 200 if open); non-existent DB returns 404
+            if r.status_code in (200, 401, 403):
+                return url
+        except Exception:
+            pass
+    return candidates[0]
+
+
+FIREBASE_DB_URL = resolve_rtdb_url(_cred_dict)
+firebase_admin.initialize_app(cred, {"databaseURL": FIREBASE_DB_URL})
+DB_MODE = "rtdb"
+
+
+def _norm_ts(val) -> str:
+    if val is None:
+        return ""
+    if hasattr(val, "isoformat"):
+        return val.isoformat()
+    return str(val)
+
+
+def _normalize_msg_dict(item: dict) -> dict:
+    for f in ("sent_at", "updated_at", "edited_at", "deleted_at"):
+        if item.get(f) is not None:
+            item[f] = _norm_ts(item.get(f))
+    return item
+
+
+def _sort_msgs(msgs: list) -> list:
+    msgs.sort(key=lambda m: (
+        m.get("sent_at") or m.get("updated_at") or "",
+        int(m.get("message_id") or 0) if str(m.get("message_id") or "").isdigit() else 0,
+    ))
+    return msgs
+
+
+def _rtdb_rows(raw) -> list:
+    if isinstance(raw, dict):
+        return [_normalize_msg_dict(dict(v)) for v in raw.values() if isinstance(v, dict)]
+    if isinstance(raw, list):
+        return [_normalize_msg_dict(dict(v)) for v in raw if isinstance(v, dict)]
+    return []
+
+
+class RTDBStore:
+    """Fast bandwidth-billed Firebase Realtime Database store (/users/{uid}, /messages/{uid}/{mid})."""
+    mode = "rtdb"
+
+    def list_all_users(self) -> dict:
+        raw = rtdb.reference("users").get()
+        rows = {}
+        if isinstance(raw, dict):
+            items = raw.items()
+        elif isinstance(raw, list):
+            items = [(str(i), v) for i, v in enumerate(raw) if isinstance(v, dict)]
+        else:
+            items = []
+        for uid, u in items:
+            if not isinstance(u, dict):
+                continue
+            d = dict(u)
+            d["id"] = str(uid)
+            d["last"] = d.pop("last_message", None)
+            d.setdefault("media_locked", False)
+            d.setdefault("blocked_media_types", [])
+            rows[str(uid)] = d
+        return rows
+
+    def get_user(self, uid: str) -> dict:
+        u = rtdb.reference(f"users/{uid}").get()
+        return dict(u) if isinstance(u, dict) else {}
+
+    def patch_user(self, uid: str, patch: dict):
+        rtdb.reference(f"users/{uid}").update(patch)
+
+    def get_message(self, uid: str, mid: int):
+        m = rtdb.reference(f"messages/{uid}/{mid}").get()
+        return _normalize_msg_dict(dict(m)) if isinstance(m, dict) else None
+
+    def patch_message(self, uid: str, mid: int, data: dict):
+        rtdb.reference(f"messages/{uid}/{mid}").update(data)
+
+    def save_message_and_user(self, uid: str, mid: int, msg_data: dict, user_patch: dict):
+        rtdb.reference(f"messages/{uid}/{mid}").update(msg_data)
+        if user_patch:
+            rtdb.reference(f"users/{uid}").update(user_patch)
+
+    def load_recent_messages(self, uid: str, limit: int) -> list:
+        ref = rtdb.reference(f"messages/{uid}")
+        try:
+            raw = ref.order_by_child("sent_at").limit_to_last(limit).get()
+        except Exception as e:
+            if "Index not defined" in str(e):
+                log.warning("RTDB .indexOn 'sent_at' missing — falling back to full node read; publish database.rules.json")
+                raw = ref.get()
+            else:
+                raise
+        return _sort_msgs(_rtdb_rows(raw))[-limit:]
+
+    def load_older_messages(self, uid: str, before_iso: str, limit: int) -> list:
+        ref = rtdb.reference(f"messages/{uid}")
+        try:
+            raw = ref.order_by_child("sent_at").end_at(before_iso).limit_to_last(limit + 1).get()
+        except Exception as e:
+            if "Index not defined" in str(e):
+                raw = ref.get()
+            else:
+                raise
+        older = [m for m in _rtdb_rows(raw) if (m.get("sent_at") or "") < before_iso]
+        return _sort_msgs(older)[-limit:]
+
+    def load_all_messages(self, uid: str) -> list:
+        raw = rtdb.reference(f"messages/{uid}").get()
+        return _sort_msgs(_rtdb_rows(raw))
+
+    def get_existing_msg_ids(self, uid: str) -> set:
+        with CACHE_LOCK:
+            cached = MSGS_CACHE.get(uid)
+        ids = {int(m["message_id"]) for m in (cached or []) if m.get("message_id") is not None}
+        if not ids:
+            for m in self.load_recent_messages(uid, 200):
+                if m.get("message_id") is not None:
+                    ids.add(int(m["message_id"]))
+        return ids
+
+    def find_user_by_msg_id(self, msg_id: int):
+        with CACHE_LOCK:
+            uids = list(USERS_CACHE.keys())
+        for uid in uids:
+            if rtdb.reference(f"messages/{uid}/{msg_id}").get() is not None:
+                return uid
+        return None
+
+    def clear_media_messages(self, uid: str, targets, now_iso: str):
+        raw = rtdb.reference(f"messages/{uid}").get()
+        if not isinstance(raw, dict):
+            return 0, set(), set()
+        patch_map = {}
+        r2_keys = set()
+        affected_ids = set()
+        changed = 0
+        for key, data in raw.items():
+            if not isinstance(data, dict):
+                continue
+            mk = data.get("media_key")
+            mu = data.get("media_url")
+            if not (mk or mu):
+                continue
+            if targets is not None and mk not in targets and mu not in targets:
+                continue
+            if mk:
+                r2_keys.add(mk)
+            upd = {
+                "media_key": None,
+                "media_url": None,
+                "media_type": None,
+                "media_delete_url": None,
+                "updated_at": now_iso,
+            }
+            for f, v in upd.items():
+                patch_map[f"{key}/{f}"] = v
+            affected_ids.add(data.get("message_id"))
+            changed += 1
+        if patch_map:
+            rtdb.reference(f"messages/{uid}").update(patch_map)
+        return changed, r2_keys, affected_ids
+
+
+STORE = RTDBStore()
 
 r2_client = boto3.client(
     service_name="s3",
@@ -128,6 +317,8 @@ r2_client = boto3.client(
 CACHE_LOCK = threading.RLock()
 USERS_CACHE = {}                    # str(user_id) -> user dict
 USERS_LOADED = False
+USERS_LOADED_AT = 0.0
+USERS_CACHE_TTL = 120.0  # Picks up newly synced historical accounts without polling loop
 MSGS_CACHE = OrderedDict()          # str(user_id) -> list[msg_dict] (LRU capped at MAX_CACHED_CHATS)
 MSG_TO_USER = OrderedDict()         # int(msg_id) -> int(user_id) (bounded)
 PROFILE_SYNCED_AT = OrderedDict()   # int(user_id) -> unix timestamp (bounded)
@@ -248,25 +439,25 @@ def cache_upsert_message(user_id: str, msg_data: dict):
     broadcast_sse("message_upsert", {"user_id": user_id, "message": sse_payload})
 
 
-def load_users_cached():
-    global USERS_LOADED
+def load_users_cached(force: bool = False):
+    global USERS_LOADED, USERS_LOADED_AT
+    now = time.time()
     with CACHE_LOCK:
-        if USERS_LOADED:
+        if USERS_LOADED and not force and (now - USERS_LOADED_AT) < USERS_CACHE_TTL:
             return [dict(u) for u in USERS_CACHE.values()]
 
-    fetched = {}
-    for doc in db.collection("users").stream():
-        u = doc.to_dict() or {}
-        u["id"] = doc.id
-        u["last"] = u.pop("last_message", None)
-        u.setdefault("media_locked", False)
-        u.setdefault("blocked_media_types", [])
-        fetched[doc.id] = u
+    fetched = STORE.list_all_users()
 
     with CACHE_LOCK:
+        for uid, u in fetched.items():
+            prev = USERS_CACHE.get(uid)
+            if prev and prev.get("last") and u.get("last"):
+                if (prev["last"].get("sent_at") or "") > (u["last"].get("sent_at") or ""):
+                    u["last"] = prev["last"]
         USERS_CACHE.clear()
         USERS_CACHE.update(fetched)
         USERS_LOADED = True
+        USERS_LOADED_AT = time.time()
         return [dict(u) for u in USERS_CACHE.values()]
 
 
@@ -276,10 +467,7 @@ def load_initial_messages_cached(user_id: str):
             MSGS_CACHE.move_to_end(user_id)
             return [dict(m) for m in MSGS_CACHE[user_id]]
 
-    col = db.collection("users").document(user_id).collection("messages")
-    query = col.order_by("sent_at", direction=firestore.Query.DESCENDING).limit(PAGE_SIZE)
-    msgs = [doc.to_dict() for doc in query.stream()]
-    msgs.reverse()
+    msgs = STORE.load_recent_messages(user_id, PAGE_SIZE)
 
     with CACHE_LOCK:
         MSGS_CACHE[user_id] = msgs
@@ -378,60 +566,11 @@ def generate_r2_presigned_url(r2_key: str, expires_in: int = 300) -> str:
 
 
 def clear_user_media(user_id: str, targets=None) -> int:
-    """Removes media refs from Firestore + deletes R2 objects + refreshes Render cache.
-    targets=None -> clear all media in this chat.
-    targets=set() -> clear items matching those media_key or media_url values.
-    """
-    user_ref = db.collection("users").document(user_id)
-    msgs = user_ref.collection("messages")
+    """Removes media refs from active DB + deletes R2 objects + refreshes Render cache."""
     now_iso = datetime.now(timezone.utc).isoformat()
+    changed, r2_keys_to_delete, affected_ids = STORE.clear_media_messages(user_id, targets, now_iso)
 
-    docs = {}
-    if targets is None:
-        for field in ("media_key", "media_url"):
-            for d in msgs.where(field, "!=", None).stream():
-                docs[d.id] = d
-    else:
-        for t in targets:
-            for field in ("media_key", "media_url"):
-                for d in msgs.where(field, "==", t).stream():
-                    docs[d.id] = d
-
-    r2_keys_to_delete = set()
-    batch = db.batch()
-    pending = 0
-    changed = 0
-    affected_ids = set()
-
-    for d in docs.values():
-        data = d.to_dict() or {}
-        mk = data.get("media_key")
-        mu = data.get("media_url")
-        match = targets is None or (mk in targets) or (mu in targets)
-        if not match:
-            continue
-
-        if mk:
-            r2_keys_to_delete.add(mk)
-        update = {
-            "media_key": None,
-            "media_url": None,
-            "media_type": None,
-            "media_delete_url": None,
-            "updated_at": now_iso,
-        }
-        batch.update(d.reference, update)
-        affected_ids.add(data.get("message_id"))
-        pending += 1
-        changed += 1
-        if pending >= 400:
-            batch.commit()
-            batch = db.batch()
-            pending = 0
-    if pending:
-        batch.commit()
-
-    udoc = user_ref.get().to_dict() or {}
+    udoc = STORE.get_user(user_id)
     gallery = udoc.get("media_gallery", [])
     if targets is None:
         for g in gallery:
@@ -459,10 +598,9 @@ def clear_user_media(user_id: str, targets=None) -> int:
         last["media_type"] = None
         user_update["last_message"] = last
 
-    user_ref.set(user_update, merge=True)
+    STORE.patch_user(user_id, user_update)
     delete_r2_keys(r2_keys_to_delete)
 
-    # Update Render RAM cache immediately
     with CACHE_LOCK:
         if user_id in MSGS_CACHE:
             for m in MSGS_CACHE[user_id]:
@@ -480,14 +618,6 @@ def clear_user_media(user_id: str, targets=None) -> int:
 
 
 # ---------------- Per-User Offline Backup ZIP Generator ----------------
-def _norm_ts(val) -> str:
-    if val is None:
-        return ""
-    if hasattr(val, "isoformat"):
-        return val.isoformat()
-    return str(val)
-
-
 def build_user_backup_zip(user_id: str) -> bytes:
     with CACHE_LOCK:
         cached_u = USERS_CACHE.get(user_id)
@@ -495,40 +625,10 @@ def build_user_backup_zip(user_id: str) -> bytes:
         user_data = dict(cached_u)
         METRICS["firestore_reads_saved"] += 1
     else:
-        user_doc = db.collection("users").document(user_id).get()
-        user_data = (user_doc.to_dict() or {}) if user_doc.exists else {"id": user_id}
+        user_data = STORE.get_user(user_id) or {"id": user_id}
     user_data["id"] = user_id
 
-    # Paginate by __name__ in 500-doc chunks so:
-    # 1) NO document is skipped even if sent_at is missing/null or mixed-type
-    # 2) Long chats never time out a single 60s gRPC stream
-    msgs_col = db.collection("users").document(user_id).collection("messages")
-    messages = []
-    last_doc = None
-    batch_size = 500
-    while True:
-        q = msgs_col.order_by("__name__").limit(batch_size)
-        if last_doc is not None:
-            q = q.start_after(last_doc)
-        docs = list(q.stream())
-        if not docs:
-            break
-        for d in docs:
-            item = d.to_dict() or {}
-            if item.get("sent_at") is not None:
-                item["sent_at"] = _norm_ts(item.get("sent_at"))
-            if item.get("updated_at") is not None:
-                item["updated_at"] = _norm_ts(item.get("updated_at"))
-            if item.get("edited_at") is not None:
-                item["edited_at"] = _norm_ts(item.get("edited_at"))
-            if item.get("deleted_at") is not None:
-                item["deleted_at"] = _norm_ts(item.get("deleted_at"))
-            messages.append(item)
-        last_doc = docs[-1]
-        if len(docs) < batch_size:
-            break
-
-    messages.sort(key=lambda m: (m.get("sent_at") or m.get("updated_at") or "", int(m.get("message_id") or 0) if str(m.get("message_id") or "").isdigit() else 0))
+    messages = STORE.load_all_messages(user_id)
 
     date_span = ""
     if messages:
@@ -698,6 +798,7 @@ class StatusHandler(BaseHTTPRequestHandler):
             self._send_json(
                 {
                     "status": "running",
+                    "db_mode": DB_MODE,
                     "started_at": START_TIME.isoformat(),
                     "uptime_seconds": int(uptime.total_seconds()),
                     "cached_users": len(USERS_CACHE),
@@ -780,15 +881,7 @@ class StatusHandler(BaseHTTPRequestHandler):
                 return
             try:
                 if before:
-                    # Only scroll-up for older history hits Firestore directly
-                    col = db.collection("users").document(user_id).collection("messages")
-                    query = (
-                        col.where("sent_at", "<", before)
-                        .order_by("sent_at", direction=firestore.Query.DESCENDING)
-                        .limit(PAGE_SIZE)
-                    )
-                    msgs = [doc.to_dict() for doc in query.stream()]
-                    msgs.reverse()
+                    msgs = STORE.load_older_messages(user_id, before, PAGE_SIZE)
                     self._send_json(msgs)
                     return
 
@@ -926,7 +1019,7 @@ class StatusHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "locked or blocked_types required"}, status=400)
                 return
             try:
-                db.collection("users").document(user_id).set(patch, merge=True)
+                STORE.patch_user(user_id, patch)
                 cache_upsert_user(user_id, patch)
                 with CACHE_LOCK:
                     u = USERS_CACHE.get(user_id, {})
@@ -1090,17 +1183,16 @@ async def sync_user_profile(user: User, force: bool = False):
         log.warning("could not fetch full user info: %s", e)
 
     current_photo_id = str(user.photo.photo_id) if user.photo else None
-    doc_ref = db.collection("users").document(str(user.id))
+    uid_str = str(user.id)
 
     with CACHE_LOCK:
-        cached_u = USERS_CACHE.get(str(user.id))
+        cached_u = USERS_CACHE.get(uid_str)
     if cached_u and ("dp_photo_id" in cached_u or "dp_history" in cached_u):
         existing = dict(cached_u)
         METRICS["firestore_reads_saved"] += 1
     else:
         try:
-            existing_snap = await run_io_with_retry(doc_ref.get, label="firestore_user_get")
-            existing = existing_snap.to_dict() or {}
+            existing = await run_io_with_retry(lambda: STORE.get_user(uid_str), label="db_user_get")
         except Exception as e:
             log.warning("sync_user_profile read skipped (%s)", e)
             return
@@ -1158,8 +1250,8 @@ async def sync_user_profile(user: User, force: bool = False):
             update["dp_photo_id"] = current_photo_id
             update["dp_history"] = dp_history
 
-    await run_io_with_retry(lambda: doc_ref.set(update, merge=True), label="firestore_profile_set")
-    cache_upsert_user(str(user.id), update)
+    await run_io_with_retry(lambda: STORE.patch_user(uid_str, update), label="db_profile_set")
+    cache_upsert_user(uid_str, update)
 
 
 def format_duration(seconds: int) -> str:
@@ -1235,17 +1327,16 @@ async def save_call_event(msg: MessageService, peer: User):
         "sent_at": sent_iso,
         "deleted": False,
     }
+    user_patch = {"last_message": last_msg}
 
-    def _write_call():
-        doc_ref = db.collection("users").document(str(user_id))
-        doc_ref.collection("messages").document(str(msg.id)).set(data, merge=True)
-        doc_ref.set({"last_message": last_msg}, merge=True)
-
-    await run_io_with_retry(_write_call, label="firestore_save_call")
+    await run_io_with_retry(
+        lambda: STORE.save_message_and_user(str(user_id), msg.id, data, user_patch),
+        label="db_save_call",
+    )
     METRICS["saved_calls"] += 1
 
     cache_upsert_message(str(user_id), data)
-    cache_upsert_user(str(user_id), {"last_message": last_msg})
+    cache_upsert_user(str(user_id), user_patch)
     await sync_user_profile(peer)
 
 
@@ -1269,11 +1360,7 @@ async def get_user_media_rules(user_id: str):
             METRICS["firestore_reads_saved"] += 1
             return bool(cached.get("media_locked", False)), set(cached.get("blocked_media_types") or [])
     try:
-        snap = await run_io_with_retry(
-            lambda: db.collection("users").document(uid).get(),
-            label="firestore_lock_check",
-        )
-        data = (snap.to_dict() or {}) if snap.exists else {}
+        data = await run_io_with_retry(lambda: STORE.get_user(uid), label="db_lock_check")
         locked = bool(data.get("media_locked", False))
         blocked = [t for t in (data.get("blocked_media_types") or []) if t in ALLOWED_MEDIA_FILTER_TYPES]
         with CACHE_LOCK:
@@ -1339,16 +1426,11 @@ async def save_message(event, peer: User):
             }
         else:
             try:
-                ref_doc = await run_io_with_retry(
-                    lambda: db.collection("users")
-                    .document(str(user_id))
-                    .collection("messages")
-                    .document(str(reply_to_id))
-                    .get(),
-                    label="firestore_reply_get",
+                ref = await run_io_with_retry(
+                    lambda: STORE.get_message(str(user_id), reply_to_id),
+                    label="db_reply_get",
                 )
-                if ref_doc.exists:
-                    ref = ref_doc.to_dict()
+                if ref:
                     reply_preview = {
                         "text": ref.get("text", ""),
                         "media_key": ref.get("media_key"),
@@ -1387,39 +1469,37 @@ async def save_message(event, peer: User):
         "deleted": False,
     }
     user_patch = {"last_message": last_msg}
+    with CACHE_LOCK:
+        cached_u = USERS_CACHE.get(str(user_id))
 
     if media_key:
         try:
-            with CACHE_LOCK:
-                cached_u = USERS_CACHE.get(str(user_id))
             if cached_u and "media_gallery" in cached_u:
                 gallery = list(cached_u.get("media_gallery") or [])
                 METRICS["firestore_reads_saved"] += 1
             else:
-                snap = await run_io_with_retry(
-                    lambda: db.collection("users").document(str(user_id)).get(),
-                    label="firestore_gallery_get",
+                existing = await run_io_with_retry(
+                    lambda: STORE.get_user(str(user_id)),
+                    label="db_gallery_get",
                 )
-                existing = snap.to_dict() or {}
                 gallery = list(existing.get("media_gallery", []))
-            gallery.append({
-                "key": media_key,
-                "media_type": media_type,
-                "message_id": msg.id,
-                "sent_at": sent_iso,
-                "direction": data["direction"],
-            })
-            gallery = gallery[-MAX_GALLERY_ITEMS:]
-            user_patch["media_gallery"] = gallery
+            if not any(g.get("message_id") == msg.id for g in gallery):
+                gallery.append({
+                    "key": media_key,
+                    "media_type": media_type,
+                    "message_id": msg.id,
+                    "sent_at": sent_iso,
+                    "direction": data["direction"],
+                })
+                gallery = gallery[-MAX_GALLERY_ITEMS:]
+                user_patch["media_gallery"] = gallery
         except Exception as e:
             log.warning("could not update media gallery: %s", e)
 
-    def _write_message():
-        doc_ref = db.collection("users").document(str(user_id))
-        doc_ref.collection("messages").document(str(msg.id)).set(data, merge=True)
-        doc_ref.set(user_patch, merge=True)
-
-    await run_io_with_retry(_write_message, label="firestore_save_msg")
+    await run_io_with_retry(
+        lambda: STORE.save_message_and_user(str(user_id), msg.id, data, user_patch),
+        label="db_save_msg",
+    )
     METRICS["saved_messages"] += 1
 
     cache_upsert_message(str(user_id), data)
@@ -1440,8 +1520,8 @@ async def handle_edit_job(event, peer: User):
         "updated_at": now_iso,
     }
     await run_io_with_retry(
-        lambda: db.collection("users").document(str(peer.id)).collection("messages").document(str(msg.id)).set(edit_patch, merge=True),
-        label="firestore_edit",
+        lambda: STORE.patch_message(str(peer.id), msg.id, edit_patch),
+        label="db_edit",
     )
     METRICS["edits"] += 1
     cache_upsert_message(str(peer.id), edit_patch)
@@ -1453,22 +1533,14 @@ async def handle_delete_job(deleted_ids):
         user_id = find_user_for_msg_in_cache(msg_id)
         if user_id is None:
             try:
-                hits = await run_io_with_retry(
-                    lambda mid=msg_id: list(
-                        db.collection_group("messages")
-                        .where("message_id", "==", mid)
-                        .limit(1)
-                        .stream()
-                    ),
-                    label="firestore_delete_lookup",
+                user_id = await run_io_with_retry(
+                    lambda mid=msg_id: STORE.find_user_by_msg_id(mid),
+                    label="db_delete_lookup",
                 )
-                if hits:
-                    parent_user = hits[0].reference.parent.parent
-                    if parent_user:
-                        user_id = parent_user.id
-                        remember_msg_user(msg_id, user_id)
+                if user_id is not None:
+                    remember_msg_user(msg_id, user_id)
             except Exception as e:
-                log.warning("collection_group delete lookup failed: %s", e)
+                log.warning("delete lookup failed: %s", e)
         if user_id is None:
             continue
 
@@ -1479,12 +1551,8 @@ async def handle_delete_job(deleted_ids):
             "updated_at": now_iso,
         }
         await run_io_with_retry(
-            lambda uid=user_id, mid=msg_id, p=del_patch: db.collection("users")
-            .document(str(uid))
-            .collection("messages")
-            .document(str(mid))
-            .set(p, merge=True),
-            label="firestore_delete_mark",
+            lambda uid=user_id, mid=msg_id, p=del_patch: STORE.patch_message(str(uid), mid, p),
+            label="db_delete_mark",
         )
         METRICS["deletes"] += 1
         cache_upsert_message(str(user_id), del_patch)
@@ -1583,7 +1651,7 @@ async def main():
     try:
         await client.start()
         me = await client.get_me()
-        log.info("Archiver running as %s (id=%s) | R2=%s/%s", me.username or me.first_name, me.id, R2_ENDPOINT_URL, R2_BUCKET_NAME)
+        log.info("Archiver running as %s (id=%s) | DB=%s | R2=%s/%s", me.username or me.first_name, me.id, DB_MODE, R2_ENDPOINT_URL, R2_BUCKET_NAME)
         try:
             await client.catch_up()
             log.info("Caught up on missed updates.")

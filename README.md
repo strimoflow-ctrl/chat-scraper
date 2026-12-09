@@ -15,7 +15,9 @@
 | `API_ID` | https://my.telegram.org → API development tools |
 | `API_HASH` | Same page as above |
 | `SESSION_STRING` | Generate locally with your `session.py` script (never share this) |
-| `FIREBASE_CRED_JSON` | Full content of your Firebase Service Account JSON |
+| `RTDB_CRED_JSON` | Full content of your new Firebase Realtime Database Service Account JSON (`archiver.py` + `synce.py` target) |
+| `FIREBASE_CRED_JSON` | Existing old Firestore Service Account JSON (used only by `synce.py` during recovery) |
+| `FIREBASE_DB_URL` | Optional override for Firebase Realtime Database URL |
 | `R2_ACCOUNT_ID` | Cloudflare R2 Account ID |
 | `R2_ACCESS_KEY_ID` | Cloudflare R2 S3 API Access Key ID (from Manage R2 API Tokens) |
 | `R2_SECRET_ACCESS_KEY` | Cloudflare R2 S3 API Secret Access Key |

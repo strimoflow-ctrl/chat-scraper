@@ -1,0 +1,11 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "messages": {
+      "$uid": {
+        ".indexOn": ["sent_at", "message_id"]
+      }
+    }
+  }
+}

@@ -11,4 +11,6 @@ secret.*
 *.zip
 logs
 *.log
+migrate_checkpoint.json
+firestore_export_backup.json
 .DS_Store
