@@ -9,4 +9,6 @@ secret.*
 *firebase*adminsdk*.json
 *service-account*.json
 *.zip
+logs
+*.log
 .DS_Store

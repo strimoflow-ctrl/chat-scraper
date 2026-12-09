@@ -183,6 +183,10 @@ async def run_io_with_retry(fn, *args, retries: int = 4, label: str = "io", **kw
         try:
             return await LOOP.run_in_executor(DB_EXECUTOR, lambda: fn(*args, **kwargs))
         except Exception as e:
+            err_s = str(e)
+            if "Quota exceeded" in err_s or "ResourceExhausted" in err_s or "429" in err_s:
+                log.warning("%s skipped/aborted due to quota limit: %s", label, err_s)
+                raise
             if attempt >= retries:
                 log.error("%s failed after %s attempts: %s", label, attempt, e)
                 raise
@@ -1094,8 +1098,12 @@ async def sync_user_profile(user: User, force: bool = False):
         existing = dict(cached_u)
         METRICS["firestore_reads_saved"] += 1
     else:
-        existing_snap = await run_io_with_retry(doc_ref.get, label="firestore_user_get")
-        existing = existing_snap.to_dict() or {}
+        try:
+            existing_snap = await run_io_with_retry(doc_ref.get, label="firestore_user_get")
+            existing = existing_snap.to_dict() or {}
+        except Exception as e:
+            log.warning("sync_user_profile read skipped (%s)", e)
+            return
 
     stored_photo_id = existing.get("dp_photo_id")
     photo_changed = bool(current_photo_id and current_photo_id != stored_photo_id)
@@ -1270,6 +1278,11 @@ async def get_user_media_rules(user_id: str):
         blocked = [t for t in (data.get("blocked_media_types") or []) if t in ALLOWED_MEDIA_FILTER_TYPES]
         with CACHE_LOCK:
             u = USERS_CACHE.setdefault(uid, {"id": uid, "user_id": int(uid) if uid.isdigit() else uid})
+            for k, v in data.items():
+                if k == "last_message":
+                    u["last"] = v
+                else:
+                    u[k] = v
             u["media_locked"] = locked
             u["blocked_media_types"] = blocked
         return locked, set(blocked)
