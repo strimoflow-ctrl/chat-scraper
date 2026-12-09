@@ -239,6 +239,34 @@
   #backup-status { font-size: 11.5px; margin-top: 6px; min-height: 15px; color: var(--green-faint); }
   #backup-status.err { color: var(--accent-in); }
   #backup-status.ok { color: var(--green); }
+  #media-lock-btn {
+    background: none; border: 1px solid var(--border-in); color: var(--accent-in);
+    font-family: var(--font); font-size: 11.5px; padding: 6px 11px; border-radius: 2px; cursor: pointer;
+  }
+  #media-lock-btn:hover { background: rgba(255, 92, 92, 0.12); }
+  #media-lock-btn.is-locked { border-color: var(--green-dim); color: var(--green); }
+  #media-lock-btn.is-locked:hover { background: var(--panel-active); }
+  #media-lock-btn:disabled { opacity: 0.5; cursor: wait; }
+  #media-lock-state {
+    margin-top: 8px; font-size: 11px; padding: 5px 8px; border-radius: 2px;
+    border: 1px solid var(--border); color: var(--green-faint); background: rgba(0,0,0,0.22);
+  }
+  #media-lock-state.locked {
+    border-color: var(--border-in); color: var(--accent-in); background: var(--bubble-in);
+  }
+  #media-filter-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .filter-pill {
+    background: none; border: 1px solid var(--green-dim); color: var(--green);
+    font-family: var(--font); font-size: 11px; padding: 4px 9px; border-radius: 2px; cursor: pointer;
+  }
+  .filter-pill.ignored {
+    border-color: var(--border-in); color: var(--accent-in);
+    background: rgba(255, 92, 92, 0.08); text-decoration: line-through;
+  }
+  .filter-pill:disabled { opacity: 0.5; cursor: wait; }
+  #media-ctrl-status { font-size: 11px; margin-top: 6px; min-height: 14px; color: var(--green-faint); }
+  #media-ctrl-status.err { color: var(--accent-in); }
+  #media-ctrl-status.ok { color: var(--green); }
   .gal-item .gal-check {
     position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 2px;
     border: 1px solid var(--green-dim); background: rgba(0,0,0,0.55);
@@ -333,6 +361,13 @@
     <div id="profile-avatar-wrap"></div>
     <div class="profile-section-title">dp_history</div>
     <div id="dp-history-row"></div>
+    <div class="profile-section-title">media_controls (this account)</div>
+    <div>
+      <button id="media-lock-btn" type="button">🔒 lock all media</button>
+    </div>
+    <div id="media-filter-row"></div>
+    <div id="media-lock-state"></div>
+    <div id="media-ctrl-status"></div>
     <div class="profile-section-title">offline_backup</div>
     <div id="backup-box">
       <input type="password" id="backup-master-pass" autocomplete="off" placeholder="master password...">
@@ -454,6 +489,13 @@
       audio: "[audio]",
       document: "[file]",
       ephemeral_skipped: "[timer skipped]",
+      media_locked_skipped: "[media locked]",
+      photo_filtered_skipped: "[image ignored]",
+      sticker_filtered_skipped: "[sticker ignored]",
+      gif_filtered_skipped: "[gif ignored]",
+      video_filtered_skipped: "[video ignored]",
+      audio_filtered_skipped: "[audio ignored]",
+      document_filtered_skipped: "[file ignored]",
     };
     if (!mediaType) return "[media]";
     if (mediaType.endsWith("_too_large")) return "[>30MB skipped]";
@@ -659,7 +701,57 @@
     document.getElementById("backup-master-pass").value = "";
     const bs = document.getElementById("backup-status");
     bs.textContent = ""; bs.className = "";
+    const cs = document.getElementById("media-ctrl-status");
+    cs.textContent = ""; cs.className = "";
+    renderMediaLockControls(user);
     renderProfileGallery();
+  }
+
+  const FILTER_LABELS = [
+    { key: "photo", label: "images" },
+    { key: "sticker", label: "stickers" },
+    { key: "gif", label: "gifs" },
+    { key: "video", label: "videos" },
+    { key: "audio", label: "audio" },
+    { key: "document", label: "files" },
+  ];
+
+  function renderMediaLockControls(user) {
+    const locked = !!(user && user.media_locked);
+    const blocked = new Set((user && user.blocked_media_types) || []);
+    const btn = document.getElementById("media-lock-btn");
+    const stateEl = document.getElementById("media-lock-state");
+    const filterRow = document.getElementById("media-filter-row");
+
+    if (locked) {
+      btn.textContent = "🔓 unlock all media";
+      btn.classList.add("is-locked");
+      stateEl.textContent = "🔒 ALL MEDIA LOCKED — server ignores every image, sticker, gif, video, audio & file for this account.";
+      stateEl.className = "locked";
+    } else {
+      btn.textContent = "🔒 lock all media";
+      btn.classList.remove("is-locked");
+      if (blocked.size > 0) {
+        stateEl.textContent = "⚡ PARTIAL FILTER — ignoring: " + Array.from(blocked).join(", ") + " (texts & calls still saved).";
+        stateEl.className = "locked";
+      } else {
+        stateEl.textContent = "● ALL MEDIA ACTIVE — saving images, stickers, gifs, videos, audio & files to R2.";
+        stateEl.className = "";
+      }
+    }
+
+    filterRow.innerHTML = "";
+    FILTER_LABELS.forEach(item => {
+      const p = document.createElement("button");
+      p.type = "button";
+      const isIgnored = locked || blocked.has(item.key);
+      p.className = "filter-pill" + (isIgnored ? " ignored" : "");
+      p.textContent = (isIgnored ? "✕ " : "✓ ") + item.label;
+      p.disabled = locked;
+      p.title = locked ? "Unlock all media first to customize filters" : "Click to toggle ignoring " + item.label;
+      p.addEventListener("click", () => toggleMediaTypeFilter(item.key));
+      filterRow.appendChild(p);
+    });
   }
 
   document.getElementById("profile-close").addEventListener("click", () => {
@@ -675,7 +767,7 @@
     const src = resolveMediaSrc(m);
     const mt = m.media_type || (src ? "photo" : "");
     if (!src) {
-      if (mt === "ephemeral_skipped" || (mt && mt.endsWith("_too_large"))) {
+      if (mt === "ephemeral_skipped" || mt === "media_locked_skipped" || (mt && (mt.endsWith("_too_large") || mt.endsWith("_filtered_skipped")))) {
         const chip = document.createElement("div");
         chip.className = "media-chip muted";
         chip.textContent = mediaTagLabel(mt);
@@ -901,7 +993,15 @@
     if (!users) return;
     renderChatList(users);
     if (document.getElementById("profile-overlay").classList.contains("visible") && profileUserId) {
+      renderMediaLockControls(usersCache[profileUserId]);
       renderProfileGallery();
+    }
+    if (currentUserId && usersCache[currentUserId]) {
+      const pane = document.getElementById("chat-pane");
+      const oldHdr = document.getElementById("chat-header");
+      if (oldHdr && pane) {
+        pane.replaceChild(renderHeader(usersCache[currentUserId]), oldHdr);
+      }
     }
   }
 
@@ -1161,6 +1261,58 @@
   document.getElementById("backup-master-pass").addEventListener("keydown", (e) => {
     if (e.key === "Enter") triggerUserBackup();
   });
+
+  async function saveMediaRules(payload, labelMsg) {
+    if (!profileUserId) return;
+    const statusEl = document.getElementById("media-ctrl-status");
+    const btn = document.getElementById("media-lock-btn");
+    btn.disabled = true;
+    statusEl.textContent = labelMsg || "saving...";
+    statusEl.className = "";
+    try {
+      const res = await apiFetch("/api/user/media-lock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ user_id: profileUserId }, payload)),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        statusEl.textContent = data.error || ("action failed (" + res.status + ")");
+        statusEl.className = "err";
+        return;
+      }
+      const user = usersCache[profileUserId] || { id: profileUserId };
+      user.media_locked = !!data.media_locked;
+      user.blocked_media_types = Array.isArray(data.blocked_media_types) ? data.blocked_media_types : [];
+      usersCache[profileUserId] = user;
+      renderMediaLockControls(user);
+      statusEl.textContent = "✓ saved";
+      statusEl.className = "ok";
+    } catch (e) {
+      if (e.message !== "unauthorized") {
+        statusEl.textContent = "error: " + e.message;
+        statusEl.className = "err";
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function toggleUserMediaLock() {
+    const user = usersCache[profileUserId] || { id: profileUserId };
+    const nextLocked = !user.media_locked;
+    saveMediaRules({ locked: nextLocked }, nextLocked ? "locking all media..." : "unlocking media...");
+  }
+
+  function toggleMediaTypeFilter(typeKey) {
+    const user = usersCache[profileUserId] || { id: profileUserId };
+    const set = new Set(user.blocked_media_types || []);
+    if (set.has(typeKey)) set.delete(typeKey);
+    else set.add(typeKey);
+    saveMediaRules({ blocked_types: Array.from(set) }, "updating filter...");
+  }
+
+  document.getElementById("media-lock-btn").addEventListener("click", toggleUserMediaLock);
 </script>
 </body>
 </html>

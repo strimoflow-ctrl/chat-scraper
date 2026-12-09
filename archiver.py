@@ -140,6 +140,7 @@ METRICS = {
     "edits": 0,
     "deletes": 0,
     "failed_jobs": 0,
+    "media_locked_skipped": 0,
     "firestore_reads_saved": 0,
 }
 
@@ -254,6 +255,8 @@ def load_users_cached():
         u = doc.to_dict() or {}
         u["id"] = doc.id
         u["last"] = u.pop("last_message", None)
+        u.setdefault("media_locked", False)
+        u.setdefault("blocked_media_types", [])
         fetched[doc.id] = u
 
     with CACHE_LOCK:
@@ -819,6 +822,38 @@ class StatusHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(e)}, status=500)
             return
 
+        if path == "/api/user/media-lock":
+            user_id = str(body.get("user_id") or "").strip()
+            if not user_id:
+                self._send_json({"error": "user_id is required"}, status=400)
+                return
+            now_iso = datetime.now(timezone.utc).isoformat()
+            patch = {"media_locked_at": now_iso}
+            if "locked" in body:
+                patch["media_locked"] = bool(body.get("locked"))
+            if "blocked_types" in body and isinstance(body.get("blocked_types"), list):
+                patch["blocked_media_types"] = sorted(
+                    {t for t in body.get("blocked_types") if t in ALLOWED_MEDIA_FILTER_TYPES}
+                )
+            if len(patch) == 1:
+                self._send_json({"error": "locked or blocked_types required"}, status=400)
+                return
+            try:
+                db.collection("users").document(user_id).set(patch, merge=True)
+                cache_upsert_user(user_id, patch)
+                with CACHE_LOCK:
+                    u = USERS_CACHE.get(user_id, {})
+                self._send_json({
+                    "success": True,
+                    "user_id": user_id,
+                    "media_locked": bool(u.get("media_locked", patch.get("media_locked", False))),
+                    "blocked_media_types": list(u.get("blocked_media_types", patch.get("blocked_media_types", []))),
+                })
+            except Exception as e:
+                log.error("/api/user/media-lock failed:\n%s", traceback.format_exc())
+                self._send_json({"error": str(e)}, status=500)
+            return
+
         self.send_response(404)
         self.end_headers()
 
@@ -1123,6 +1158,43 @@ async def save_call_event(msg: MessageService, peer: User):
     await sync_user_profile(peer)
 
 
+ALLOWED_MEDIA_FILTER_TYPES = {"photo", "sticker", "gif", "video", "audio", "document"}
+
+
+def normalize_media_category(raw_type: str) -> str:
+    if not raw_type:
+        return ""
+    if raw_type in ("sticker", "sticker_video", "sticker_tgs"):
+        return "sticker"
+    return raw_type
+
+
+async def get_user_media_rules(user_id: str):
+    """Checks RAM cache first (0 reads) for media_locked & blocked_media_types."""
+    uid = str(user_id)
+    with CACHE_LOCK:
+        cached = USERS_CACHE.get(uid)
+        if cached is not None and ("media_locked" in cached or "blocked_media_types" in cached):
+            METRICS["firestore_reads_saved"] += 1
+            return bool(cached.get("media_locked", False)), set(cached.get("blocked_media_types") or [])
+    try:
+        snap = await run_io_with_retry(
+            lambda: db.collection("users").document(uid).get(),
+            label="firestore_lock_check",
+        )
+        data = (snap.to_dict() or {}) if snap.exists else {}
+        locked = bool(data.get("media_locked", False))
+        blocked = [t for t in (data.get("blocked_media_types") or []) if t in ALLOWED_MEDIA_FILTER_TYPES]
+        with CACHE_LOCK:
+            u = USERS_CACHE.setdefault(uid, {"id": uid, "user_id": int(uid) if uid.isdigit() else uid})
+            u["media_locked"] = locked
+            u["blocked_media_types"] = blocked
+        return locked, set(blocked)
+    except Exception as e:
+        log.warning("media_locked check failed (default unlocked): %s", e)
+        return False, set()
+
+
 async def save_message(event, peer: User):
     user_id = peer.id
     msg = event.message
@@ -1131,11 +1203,27 @@ async def save_message(event, peer: User):
     media_key = None
     media_type = None
     if msg.media:
-        media_key, media_type = await upload_msg_media_to_r2(msg, user_id)
+        locked, blocked_types = await get_user_media_rules(str(user_id))
+        if locked:
+            media_type = "media_locked_skipped"
+            METRICS["media_locked_skipped"] += 1
+        else:
+            detected_type, _, _ = detect_media_meta(msg)
+            cat = normalize_media_category(detected_type)
+            if cat and cat in blocked_types:
+                media_type = f"{cat}_filtered_skipped"
+                METRICS["media_locked_skipped"] += 1
+            else:
+                media_key, media_type = await upload_msg_media_to_r2(msg, user_id)
 
     now_iso = datetime.now(timezone.utc).isoformat()
     text = msg.raw_text or ""
-    if media_type == "ephemeral_skipped" and not text:
+    if media_type == "media_locked_skipped" and not text:
+        text = "[media locked — skipped]"
+    elif media_type and media_type.endswith("_filtered_skipped") and not text:
+        cat_label = media_type.replace("_filtered_skipped", "")
+        text = f"[{cat_label} ignored — skipped]"
+    elif media_type == "ephemeral_skipped" and not text:
         text = "[view-once / timer media — not archived]"
     elif media_type and media_type.endswith("_too_large") and not text:
         text = f"[{media_type.replace('_too_large', '')} >30MB — skipped]"

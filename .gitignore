@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 .env
 .env.*
+secret
+secret.*
 *.session
 *.session-journal
 *firebase*adminsdk*.json
