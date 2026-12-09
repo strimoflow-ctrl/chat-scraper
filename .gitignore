@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.env
+.env.*
+*.session
+*.session-journal
+*firebase*adminsdk*.json
+*service-account*.json
+*.zip
+.DS_Store

@@ -55,6 +55,14 @@
     0%, 100% { opacity: 1; box-shadow: 0 0 4px var(--green); }
     50% { opacity: 0.4; box-shadow: 0 0 10px var(--green); }
   }
+  #sidebar-title-actions { display: flex; align-items: center; gap: 8px; font-size: 11px; }
+  #sse-status { color: var(--green-faint); }
+  #sse-status.live { color: var(--green); }
+  #logout-btn {
+    background: none; border: 1px solid var(--border); color: var(--green-faint);
+    font-family: var(--font); font-size: 10.5px; padding: 2px 7px; border-radius: 2px; cursor: pointer;
+  }
+  #logout-btn:hover { border-color: var(--green-dim); color: var(--green); }
   #sidebar-search { padding: 8px 12px 12px; border-bottom: 1px solid var(--border); }
   #sidebar-search input {
     width: 100%; padding: 9px 12px; border-radius: 2px;
@@ -121,7 +129,29 @@
   }
   .msg-row.in .bubble { background: var(--bubble-in); border-left: 2px solid var(--accent-in); border-color: var(--border-in); }
   .msg-row.out .bubble { background: var(--bubble-out); border-right: 2px solid var(--green); }
-  .bubble img { max-width: 100%; border-radius: 2px; margin-bottom: 4px; display: block; border: 1px solid var(--border); }
+  .bubble img, .bubble video {
+    max-width: 100%; max-height: 360px; border-radius: 2px; margin-bottom: 4px;
+    display: block; border: 1px solid var(--border); background: #050805;
+  }
+  .bubble img.sticker-media, .bubble video.sticker-media {
+    max-width: 180px; max-height: 180px; border: none; background: transparent;
+  }
+  .bubble audio { width: 250px; max-width: 100%; height: 34px; margin-bottom: 4px; display: block; }
+  .media-chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px;
+    border: 1px solid var(--border); border-radius: 2px; background: rgba(0,0,0,0.3);
+    color: var(--green); font-size: 12.5px; text-decoration: none; margin-bottom: 4px;
+  }
+  .media-chip:hover { border-color: var(--green-dim); }
+  .media-chip.muted { color: var(--green-faint); border-style: dashed; }
+  .msg-row.call { justify-content: center; margin: 10px 0; }
+  .call-pill {
+    display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px;
+    border: 1px solid var(--border); background: var(--panel); border-radius: 2px;
+    font-size: 12px; color: var(--text);
+  }
+  .call-pill.missed { border-color: var(--border-in); background: var(--bubble-in); color: var(--accent-in); }
+  .call-pill .call-time { font-size: 10.5px; color: var(--green-faint); margin-left: 4px; }
   .bubble-text { white-space: pre-wrap; color: var(--text); }
   .reply-preview {
     border-left: 3px solid var(--green); padding: 4px 8px; margin-bottom: 6px;
@@ -180,9 +210,35 @@
   #media-delete-btn { display: none; }
   .gal-item {
     position: relative; aspect-ratio: 1 / 1; cursor: pointer; border-radius: 2px;
-    overflow: hidden; border: 1px solid var(--border);
+    overflow: hidden; border: 1px solid var(--border); background: #070b07;
+    display: flex; align-items: center; justify-content: center;
   }
-  .gal-item img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .gal-item img, .gal-item video {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block;
+  }
+  .gal-badge {
+    position: absolute; bottom: 4px; left: 4px; font-size: 9.5px; padding: 1px 5px;
+    background: rgba(0,0,0,0.72); border: 1px solid var(--border); color: var(--green); border-radius: 2px;
+  }
+  .gal-placeholder {
+    font-size: 11px; color: var(--green-dim); text-align: center; padding: 6px; word-break: break-all;
+  }
+  #backup-box { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #backup-master-pass {
+    flex: 1; min-width: 150px; padding: 7px 10px; background: var(--bg);
+    border: 1px solid var(--border); color: var(--green); font-family: var(--font);
+    font-size: 12px; border-radius: 2px; outline: none;
+  }
+  #backup-master-pass:focus { border-color: var(--green-dim); }
+  #backup-download-btn {
+    background: none; border: 1px solid var(--green-dim); color: var(--green);
+    font-family: var(--font); font-size: 11.5px; padding: 7px 11px; border-radius: 2px; cursor: pointer;
+  }
+  #backup-download-btn:hover { background: var(--panel-active); }
+  #backup-download-btn:disabled { opacity: 0.5; cursor: wait; }
+  #backup-status { font-size: 11.5px; margin-top: 6px; min-height: 15px; color: var(--green-faint); }
+  #backup-status.err { color: var(--accent-in); }
+  #backup-status.ok { color: var(--green); }
   .gal-item .gal-check {
     position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 2px;
     border: 1px solid var(--green-dim); background: rgba(0,0,0,0.55);
@@ -219,6 +275,12 @@
     color: var(--green); font-family: var(--font); outline: none; border-radius: 2px;
   }
   #lock-input:focus { border-color: var(--green-dim); }
+  #lock-submit {
+    margin-top: 10px; width: 100%; padding: 8px; background: var(--panel);
+    border: 1px solid var(--border); color: var(--green); font-family: var(--font);
+    font-size: 12px; cursor: pointer; border-radius: 2px;
+  }
+  #lock-submit:hover { border-color: var(--green-dim); }
   #lock-error { color: var(--accent-in); font-size: 12px; margin-top: 12px; min-height: 16px; }
 
   /* ---------------- Mobile ---------------- */
@@ -242,7 +304,8 @@
 <div id="lock-screen">
   <div id="lock-box">
     <div id="lock-title"><span class="dot"></span>archive://auth required</div>
-    <input type="password" id="lock-input" maxlength="4" inputmode="numeric" autocomplete="off" placeholder="----" autofocus>
+    <input type="password" id="lock-input" autocomplete="off" placeholder="PIN" autofocus>
+    <button id="lock-submit" type="button">unlock</button>
     <div id="lock-error"></div>
   </div>
 </div>
@@ -251,6 +314,10 @@
   <div id="sidebar">
     <div id="sidebar-title">
       <div id="sidebar-title-left"><span class="dot"></span>archive://chats</div>
+      <div id="sidebar-title-actions">
+        <span id="sse-status">[connecting]</span>
+        <button id="logout-btn" type="button">lock</button>
+      </div>
     </div>
     <div id="sidebar-search"><input type="text" id="search-input" placeholder="grep contact..."></div>
     <div id="chat-list"></div>
@@ -266,63 +333,142 @@
     <div id="profile-avatar-wrap"></div>
     <div class="profile-section-title">dp_history</div>
     <div id="dp-history-row"></div>
+    <div class="profile-section-title">offline_backup</div>
+    <div id="backup-box">
+      <input type="password" id="backup-master-pass" autocomplete="off" placeholder="master password...">
+      <button id="backup-download-btn" type="button">⬇ export zip</button>
+    </div>
+    <div id="backup-status"></div>
     <div class="profile-section-title">media_gallery</div>
     <div id="media-toolbar">
       <button id="media-select-btn">select</button>
       <button id="media-delete-btn">🗑 delete selected</button>
-      <button id="media-clear-btn">clear all images</button>
+      <button id="media-clear-btn">clear all media</button>
     </div>
     <div id="media-gallery-grid"></div>
   </div>
 </div>
 
 <script>
-  // ---------------- Simple PIN lock (client-side only, saved in localStorage) ----------------
-  const ACCESS_PIN = "5911";
-  const UNLOCK_KEY = "chat_archive_unlocked";
-
-  function tryUnlock(pin) {
-    if (pin === ACCESS_PIN) {
-      localStorage.setItem(UNLOCK_KEY, "true");
-      document.getElementById("lock-screen").style.display = "none";
-      return true;
-    }
-    return false;
-  }
-
-  if (localStorage.getItem(UNLOCK_KEY) === "true") {
-    document.getElementById("lock-screen").style.display = "none";
-  } else {
-    const lockInput = document.getElementById("lock-input");
-    const lockError = document.getElementById("lock-error");
-    lockInput.focus();
-    lockInput.addEventListener("input", () => {
-      lockError.textContent = "";
-      if (lockInput.value.length === ACCESS_PIN.length) {
-        if (!tryUnlock(lockInput.value)) {
-          lockError.textContent = "incorrect pin";
-          lockInput.value = "";
-        }
-      }
-    });
-  }
-
-  const REFRESH_LIST_MS = 20000;  // sidebar refresh interval
-  const REFRESH_CHAT_MS = 5000;   // open-chat refresh interval (incremental "after" fetch)
+  // ---------------- Backend Cookie Session Auth (zero hardcoded secrets) ----------------
+  let expectedPinLength = 0;
+  let appInitialized = false;
+  let sseSource = null;
+  let sseReconnectTimer = null;
+  let refreshListTimer = null;
 
   let currentUserId = null;
   const usersCache = {};
-  let openChatMessages = new Map();  // message_id -> message object, for the currently open chat
-  let openChatCursor = null;         // latest "updated_at" seen, for incremental polling
+  let openChatMessages = new Map();
+  let openChatCursor = null;
+
+  const lockScreen = document.getElementById("lock-screen");
+  const lockInput = document.getElementById("lock-input");
+  const lockError = document.getElementById("lock-error");
+  const lockSubmit = document.getElementById("lock-submit");
+  const sseStatusEl = document.getElementById("sse-status");
+
+  function showLockScreen(msg) {
+    if (sseSource) { sseSource.close(); sseSource = null; }
+    lockScreen.style.display = "flex";
+    lockInput.value = "";
+    lockError.textContent = msg || "";
+    setTimeout(() => lockInput.focus(), 50);
+  }
+
+  async function apiFetch(url, opts) {
+    const res = await fetch(url, opts);
+    if (res.status === 401) {
+      showLockScreen("session locked");
+      throw new Error("unauthorized");
+    }
+    return res;
+  }
+
+  async function submitLogin() {
+    const pin = lockInput.value.trim();
+    if (!pin) return;
+    lockError.textContent = "";
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        lockError.textContent = data.error || "incorrect pin";
+        lockInput.value = "";
+        lockInput.focus();
+        return;
+      }
+      lockScreen.style.display = "none";
+      startApp();
+    } catch (e) {
+      lockError.textContent = "connection error";
+    }
+  }
+
+  lockInput.addEventListener("input", () => {
+    lockError.textContent = "";
+    if (expectedPinLength > 0 && lockInput.value.length === expectedPinLength) {
+      submitLogin();
+    }
+  });
+  lockInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitLogin();
+  });
+  lockSubmit.addEventListener("click", submitLogin);
+
+  document.getElementById("logout-btn").addEventListener("click", async () => {
+    try { await fetch("/api/auth/logout", { method: "POST" }); } catch (e) {}
+    showLockScreen("locked");
+  });
+
+  function resolveMediaSrc(obj) {
+    if (!obj) return "";
+    const key = obj.media_key || obj.key;
+    if (key) return "/api/media/file?key=" + encodeURIComponent(key);
+    return obj.media_url || obj.url || "";
+  }
+
+  function resolveDpSrc(obj) {
+    if (!obj) return "";
+    const key = obj.dp_key || obj.key;
+    if (key) return "/api/media/file?key=" + encodeURIComponent(key);
+    return obj.dp_url || obj.url || "";
+  }
+
+  function mediaTargetId(item) {
+    return (item && (item.key || item.url)) || "";
+  }
+
+  function mediaTagLabel(mediaType) {
+    const map = {
+      photo: "[img]",
+      video: "[vid]",
+      gif: "[gif]",
+      sticker: "[sticker]",
+      sticker_video: "[sticker]",
+      sticker_tgs: "[sticker]",
+      audio: "[audio]",
+      document: "[file]",
+      ephemeral_skipped: "[timer skipped]",
+    };
+    if (!mediaType) return "[media]";
+    if (mediaType.endsWith("_too_large")) return "[>30MB skipped]";
+    return map[mediaType] || "[media]";
+  }
 
   function initials(name) { return name ? name.trim().charAt(0).toUpperCase() : "?"; }
 
   function avatarEl(user) {
     const div = document.createElement("div");
     div.className = "avatar";
-    if (user.dp_url) {
+    const dpSrc = resolveDpSrc(user);
+    if (dpSrc) {
       const img = document.createElement("img");
-      img.src = user.dp_url;
+      img.src = dpSrc;
       img.style.width = "100%"; img.style.height = "100%"; img.style.objectFit = "cover";
       div.appendChild(img);
     } else {
@@ -342,11 +488,11 @@
 
   async function fetchUsers() {
     try {
-      const res = await fetch("/api/users");
+      const res = await apiFetch("/api/users");
       return await res.json();
     } catch (e) {
-      console.error("failed to load users", e);
-      return [];
+      if (e.message !== "unauthorized") console.error("failed to load users", e);
+      return null;
     }
   }
 
@@ -355,10 +501,10 @@
       let url = "/api/messages?user_id=" + encodeURIComponent(userId);
       if (params && params.after) url += "&after=" + encodeURIComponent(params.after);
       if (params && params.before) url += "&before=" + encodeURIComponent(params.before);
-      const res = await fetch(url);
+      const res = await apiFetch(url);
       return await res.json();
     } catch (e) {
-      console.error("failed to load messages", e);
+      if (e.message !== "unauthorized") console.error("failed to load messages", e);
       return [];
     }
   }
@@ -396,9 +542,10 @@
 
       const preview = document.createElement("div");
       preview.className = "chat-item-preview";
-      // Deleted messages are shown exactly like normal ones — no indicator here.
       if (u.last) {
-        preview.textContent = u.last.media_url ? "[img] " + (u.last.text || "") : (u.last.text || "");
+        const hasMedia = !!(u.last.media_key || u.last.media_url);
+        const prefix = hasMedia ? mediaTagLabel(u.last.media_type) + " " : "";
+        preview.textContent = prefix + (u.last.text || "");
       } else {
         preview.textContent = "no messages yet";
       }
@@ -480,19 +627,22 @@
     const dpRow = document.getElementById("dp-history-row");
     dpRow.innerHTML = "";
     const history = (user.dp_history || []).slice().reverse();
-    if (user.dp_url) {
-      history.unshift({ url: user.dp_url, changed_at: user.profile_updated_at, current: true });
+    const currentDpSrc = resolveDpSrc(user);
+    if (currentDpSrc) {
+      history.unshift({ key: user.dp_key, url: user.dp_url, changed_at: user.profile_updated_at, current: true });
     }
     if (!history.length) {
       dpRow.innerHTML = '<div class="empty-note">no profile photo seen yet</div>';
     } else {
       history.forEach(h => {
+        const src = resolveDpSrc(h);
+        if (!src) return;
         const item = document.createElement("div");
         item.className = "dp-item";
         const av = document.createElement("div");
         av.className = "avatar";
         const img = document.createElement("img");
-        img.src = h.url;
+        img.src = src;
         img.style.width = "100%"; img.style.height = "100%"; img.style.objectFit = "cover";
         av.appendChild(img);
         const date = document.createElement("div");
@@ -506,6 +656,9 @@
     profileUserId = userId;
     profileSelectMode = false;
     profileSelected = new Set();
+    document.getElementById("backup-master-pass").value = "";
+    const bs = document.getElementById("backup-status");
+    bs.textContent = ""; bs.className = "";
     renderProfileGallery();
   }
 
@@ -518,8 +671,63 @@
     }
   });
 
-  function renderMessages(msgsEl, msgs) {
-    const wasAtBottom = msgsEl.scrollTop + msgsEl.clientHeight >= msgsEl.scrollHeight - 40;
+  function renderMediaBubbleEl(m) {
+    const src = resolveMediaSrc(m);
+    const mt = m.media_type || (src ? "photo" : "");
+    if (!src) {
+      if (mt === "ephemeral_skipped" || (mt && mt.endsWith("_too_large"))) {
+        const chip = document.createElement("div");
+        chip.className = "media-chip muted";
+        chip.textContent = mediaTagLabel(mt);
+        return chip;
+      }
+      return null;
+    }
+
+    if (mt === "photo" || mt === "sticker") {
+      const img = document.createElement("img");
+      img.src = src;
+      img.loading = "lazy";
+      if (mt === "sticker") img.className = "sticker-media";
+      return img;
+    }
+    if (mt === "gif" || mt === "sticker_video") {
+      const vid = document.createElement("video");
+      vid.src = src;
+      vid.autoplay = true;
+      vid.loop = true;
+      vid.muted = true;
+      vid.playsInline = true;
+      if (mt === "sticker_video") vid.className = "sticker-media";
+      return vid;
+    }
+    if (mt === "video") {
+      const vid = document.createElement("video");
+      vid.src = src;
+      vid.controls = true;
+      vid.preload = "metadata";
+      vid.playsInline = true;
+      return vid;
+    }
+    if (mt === "audio") {
+      const aud = document.createElement("audio");
+      aud.src = src;
+      aud.controls = true;
+      aud.preload = "metadata";
+      return aud;
+    }
+    const link = document.createElement("a");
+    link.href = src;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.className = "media-chip";
+    link.textContent = (mt === "sticker_tgs" ? "⬇ animated sticker (.tgs)" : "⬇ download file");
+    return link;
+  }
+
+  function renderMessages(msgsEl, msgs, opts) {
+    const keepScroll = opts && opts.keepScroll;
+    const wasAtBottom = !keepScroll && (msgsEl.scrollTop + msgsEl.clientHeight >= msgsEl.scrollHeight - 40);
     msgsEl.innerHTML = "";
     let lastDay = null;
 
@@ -533,19 +741,37 @@
         lastDay = day;
       }
 
+      if (m.kind === "call") {
+        const row = document.createElement("div");
+        row.className = "msg-row call";
+        row.dataset.msgId = m.message_id;
+        const pill = document.createElement("div");
+        const isMissed = m.call_status === "missed" || m.call_status === "busy";
+        pill.className = "call-pill" + (isMissed ? " missed" : "");
+        const txtSpan = document.createElement("span");
+        txtSpan.textContent = m.text || ((m.call_type === "video" ? "Video Call" : "Audio Call") + " (" + (m.call_status || "ended") + ")");
+        const timeSpan = document.createElement("span");
+        timeSpan.className = "call-time";
+        timeSpan.textContent = fmtTime(m.sent_at);
+        pill.appendChild(txtSpan);
+        pill.appendChild(timeSpan);
+        row.appendChild(pill);
+        msgsEl.appendChild(row);
+        return;
+      }
+
       const row = document.createElement("div");
       row.className = "msg-row " + (m.direction === "outgoing" ? "out" : "in");
 
       const bubble = document.createElement("div");
-      // Deleted messages render identically to normal ones — content shown,
-      // no tag, no styling difference. That's the whole point of the archive.
       bubble.className = "bubble " + (m.direction === "outgoing" ? "out" : "in");
 
       if (m.reply_preview) {
         const rp = document.createElement("div");
         rp.className = "reply-preview";
-        rp.textContent = m.reply_preview.media_url
-          ? "[img] " + (m.reply_preview.text || "")
+        const rpHasMedia = !!(m.reply_preview.media_key || m.reply_preview.media_url);
+        rp.textContent = rpHasMedia
+          ? mediaTagLabel(m.reply_preview.media_type) + " " + (m.reply_preview.text || "")
           : (m.reply_preview.text || "(empty message)");
         rp.addEventListener("click", () => {
           const target = document.querySelector('[data-msg-id="' + m.reply_to_id + '"]');
@@ -559,11 +785,9 @@
         bubble.appendChild(rp);
       }
 
-      if (m.media_url) {
-        const img = document.createElement("img");
-        img.src = m.media_url;
-        bubble.appendChild(img);
-      }
+      const mediaNode = renderMediaBubbleEl(m);
+      if (mediaNode) bubble.appendChild(mediaNode);
+
       if (m.text) {
         const txt = document.createElement("div");
         txt.className = "bubble-text";
@@ -591,15 +815,31 @@
     if (wasAtBottom) msgsEl.scrollTop = msgsEl.scrollHeight;
   }
 
-  let chatRefreshTimer = null;
   let loadingOlder = false;
   let noMoreOlder = false;
+  let activeMsgsEl = null;
 
   function closeChat() {
     currentUserId = null;
-    if (chatRefreshTimer) clearInterval(chatRefreshTimer);
+    activeMsgsEl = null;
     document.getElementById("app").classList.remove("chat-open");
     document.querySelectorAll(".chat-item").forEach(el => el.classList.remove("active"));
+  }
+
+  function sortedOpenMessages() {
+    return Array.from(openChatMessages.values())
+      .sort((a, b) => new Date(a.sent_at) - new Date(b.sent_at));
+  }
+
+  function applyDelta(msgs) {
+    msgs.forEach(m => {
+      const prev = openChatMessages.get(m.message_id) || {};
+      const merged = Object.assign({}, prev, m);
+      openChatMessages.set(m.message_id, merged);
+      if (!openChatCursor || (merged.updated_at && merged.updated_at > openChatCursor)) {
+        openChatCursor = merged.updated_at || openChatCursor;
+      }
+    });
   }
 
   async function openChat(userId) {
@@ -622,33 +862,11 @@
     const msgsEl = document.createElement("div");
     msgsEl.id = "messages";
     pane.appendChild(msgsEl);
-
-    function sortedMessages() {
-      return Array.from(openChatMessages.values())
-        .sort((a, b) => new Date(a.sent_at) - new Date(b.sent_at));
-    }
-
-    function applyDelta(msgs) {
-      msgs.forEach(m => {
-        openChatMessages.set(m.message_id, m);
-        if (!openChatCursor || (m.updated_at && m.updated_at > openChatCursor)) {
-          openChatCursor = m.updated_at || openChatCursor;
-        }
-      });
-    }
-
-    async function refresh(initial) {
-      if (currentUserId !== userId) return; // user switched/closed chat, stop
-      const msgs = await fetchMessages(userId, initial ? null : { after: openChatCursor });
-      if (msgs.length) {
-        applyDelta(msgs);
-        renderMessages(msgsEl, sortedMessages());
-      }
-    }
+    activeMsgsEl = msgsEl;
 
     async function loadOlder() {
       if (loadingOlder || noMoreOlder || currentUserId !== userId) return;
-      const current = sortedMessages();
+      const current = sortedOpenMessages();
       if (!current.length) return;
       loadingOlder = true;
       const oldest = current[0].sent_at;
@@ -659,7 +877,7 @@
         older.forEach(m => openChatMessages.set(m.message_id, m));
         const prevScrollHeight = msgsEl.scrollHeight;
         const prevScrollTop = msgsEl.scrollTop;
-        renderMessages(msgsEl, sortedMessages(), { keepScroll: true });
+        renderMessages(msgsEl, sortedOpenMessages(), { keepScroll: true });
         msgsEl.scrollTop = msgsEl.scrollHeight - prevScrollHeight + prevScrollTop;
       }
       loadingOlder = false;
@@ -669,25 +887,120 @@
       if (msgsEl.scrollTop < 60) loadOlder();
     });
 
-    await refresh(true);
+    const initialMsgs = await fetchMessages(userId, null);
+    if (currentUserId !== userId) return;
+    if (initialMsgs.length) {
+      applyDelta(initialMsgs);
+      renderMessages(msgsEl, sortedOpenMessages());
+    }
     msgsEl.scrollTop = msgsEl.scrollHeight;
-
-    if (chatRefreshTimer) clearInterval(chatRefreshTimer);
-    chatRefreshTimer = setInterval(() => refresh(false), REFRESH_CHAT_MS);
   }
 
   async function refreshList() {
     const users = await fetchUsers();
+    if (!users) return;
     renderChatList(users);
+    if (document.getElementById("profile-overlay").classList.contains("visible") && profileUserId) {
+      renderProfileGallery();
+    }
   }
 
-  refreshList();
-  setInterval(refreshList, REFRESH_LIST_MS);
+  function scheduleRefreshList() {
+    if (refreshListTimer) clearTimeout(refreshListTimer);
+    refreshListTimer = setTimeout(() => {
+      refreshListTimer = null;
+      refreshList();
+    }, 250);
+  }
 
-  // ---------------- Profile gallery: select / delete / clear all ----------------
+  function connectSSE() {
+    if (sseSource) { sseSource.close(); sseSource = null; }
+    let firstOpen = true;
+    sseSource = new EventSource("/api/events");
+
+    sseSource.onopen = async () => {
+      sseStatusEl.textContent = "[live]";
+      sseStatusEl.classList.add("live");
+      if (!firstOpen) {
+        await refreshList();
+        if (currentUserId && activeMsgsEl) {
+          const delta = await fetchMessages(currentUserId, openChatCursor ? { after: openChatCursor } : null);
+          if (delta.length) {
+            applyDelta(delta);
+            renderMessages(activeMsgsEl, sortedOpenMessages());
+          }
+        }
+      }
+      firstOpen = false;
+    };
+
+    sseSource.addEventListener("user_update", () => {
+      scheduleRefreshList();
+    });
+
+    sseSource.addEventListener("message_upsert", (ev) => {
+      try {
+        const payload = JSON.parse(ev.data);
+        if (payload.user_id === currentUserId && activeMsgsEl && payload.message) {
+          applyDelta([payload.message]);
+          renderMessages(activeMsgsEl, sortedOpenMessages());
+        }
+      } catch (e) {}
+    });
+
+    sseSource.addEventListener("media_cleared", (ev) => {
+      scheduleRefreshList();
+      try {
+        const payload = JSON.parse(ev.data);
+        if (payload.user_id === currentUserId) {
+          openChat(currentUserId);
+        }
+      } catch (e) {}
+    });
+
+    sseSource.onerror = async () => {
+      sseStatusEl.textContent = "[offline]";
+      sseStatusEl.classList.remove("live");
+      try {
+        const res = await fetch("/api/auth/check");
+        const data = await res.json();
+        if (!data.authenticated) showLockScreen("session expired");
+      } catch (e) {}
+    };
+  }
+
+  async function startApp() {
+    if (!appInitialized) {
+      appInitialized = true;
+    }
+    await refreshList();
+    connectSSE();
+  }
+
+  (async function bootstrapAuth() {
+    try {
+      const res = await fetch("/api/auth/check");
+      const data = await res.json();
+      expectedPinLength = Number(data.pin_length || 0);
+      if (expectedPinLength > 0) {
+        lockInput.setAttribute("maxlength", String(expectedPinLength));
+        lockInput.placeholder = "-".repeat(Math.min(expectedPinLength, 12));
+      }
+      if (data.authenticated) {
+        lockScreen.style.display = "none";
+        startApp();
+      } else {
+        showLockScreen("");
+      }
+    } catch (e) {
+      showLockScreen("server unreachable");
+    }
+  })();
+
+  // ---------------- Profile gallery: select / delete / clear all + backup ----------------
   let profileUserId = null;
   let profileSelectMode = false;
-  let profileSelected = new Set(); // image urls
+  let profileSelected = new Set(); // target keys or legacy urls
 
   function renderProfileGallery() {
     const user = usersCache[profileUserId] || {};
@@ -698,24 +1011,47 @@
       gallery.innerHTML = '<div class="empty-note">no media yet</div>';
     }
     items.forEach(m => {
+      const targetId = mediaTargetId(m);
+      const src = resolveMediaSrc(m);
+      const mt = m.media_type || "photo";
       const cell = document.createElement("div");
-      cell.className = "gal-item" + (profileSelected.has(m.url) ? " selected" : "");
-      const img = document.createElement("img");
-      img.src = m.url;
-      cell.appendChild(img);
+      cell.className = "gal-item" + (profileSelected.has(targetId) ? " selected" : "");
+
+      if (mt === "video" || mt === "gif" || mt === "sticker_video") {
+        const vid = document.createElement("video");
+        vid.src = src;
+        vid.muted = true;
+        vid.preload = "metadata";
+        cell.appendChild(vid);
+        const badge = document.createElement("div");
+        badge.className = "gal-badge";
+        badge.textContent = mt === "gif" ? "GIF" : "VID";
+        cell.appendChild(badge);
+      } else if (mt === "audio" || mt === "document" || mt === "sticker_tgs") {
+        const ph = document.createElement("div");
+        ph.className = "gal-placeholder";
+        ph.textContent = mediaTagLabel(mt);
+        cell.appendChild(ph);
+      } else {
+        const img = document.createElement("img");
+        img.src = src;
+        img.loading = "lazy";
+        cell.appendChild(img);
+      }
+
       if (profileSelectMode) {
         const check = document.createElement("div");
         check.className = "gal-check";
-        check.textContent = profileSelected.has(m.url) ? "✓" : "";
+        check.textContent = profileSelected.has(targetId) ? "✓" : "";
         cell.appendChild(check);
       }
       cell.addEventListener("click", () => {
         if (profileSelectMode) {
-          if (profileSelected.has(m.url)) profileSelected.delete(m.url);
-          else profileSelected.add(m.url);
+          if (profileSelected.has(targetId)) profileSelected.delete(targetId);
+          else profileSelected.add(targetId);
           renderProfileGallery();
-        } else {
-          window.open(m.url, "_blank");
+        } else if (src) {
+          window.open(src, "_blank");
         }
       });
       gallery.appendChild(cell);
@@ -729,7 +1065,7 @@
   async function deleteProfileMedia(body, confirmMsg) {
     if (!profileUserId || !confirm(confirmMsg)) return;
     try {
-      const res = await fetch("/api/media/delete", {
+      const res = await apiFetch("/api/media/delete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(Object.assign({ user_id: profileUserId }, body)),
@@ -740,14 +1076,14 @@
         return;
       }
     } catch (e) {
-      alert("Delete failed: " + e);
+      if (e.message !== "unauthorized") alert("Delete failed: " + e);
       return;
     }
     profileSelected = new Set();
     profileSelectMode = false;
-    await refreshList(); // pulls the fresh user doc (gallery now updated)
+    await refreshList();
     renderProfileGallery();
-    if (currentUserId === profileUserId) openChat(profileUserId); // chat re-renders without the images
+    if (currentUserId === profileUserId) openChat(profileUserId);
   }
 
   document.getElementById("media-select-btn").addEventListener("click", () => {
@@ -758,15 +1094,72 @@
   document.getElementById("media-delete-btn").addEventListener("click", () => {
     if (!profileSelected.size) return;
     deleteProfileMedia(
-      { urls: Array.from(profileSelected) },
-      "Delete " + profileSelected.size + " image link(s) from this chat? This cannot be undone."
+      { targets: Array.from(profileSelected) },
+      "Delete " + profileSelected.size + " media item(s) from archive and R2 storage? This cannot be undone."
     );
   });
   document.getElementById("media-clear-btn").addEventListener("click", () => {
     deleteProfileMedia(
       { all: true },
-      "Clear ALL image links of this user (sent and received)? This cannot be undone."
+      "Clear ALL media of this user (sent and received) from archive and R2? This cannot be undone."
     );
+  });
+
+  async function triggerUserBackup() {
+    if (!profileUserId) return;
+    const passInput = document.getElementById("backup-master-pass");
+    const statusEl = document.getElementById("backup-status");
+    const btn = document.getElementById("backup-download-btn");
+    const masterPass = passInput.value;
+    if (!masterPass) {
+      statusEl.textContent = "enter master password first";
+      statusEl.className = "err";
+      passInput.focus();
+      return;
+    }
+    btn.disabled = true;
+    statusEl.textContent = "generating backup zip...";
+    statusEl.className = "";
+    try {
+      const res = await apiFetch("/api/backup/user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: profileUserId, master_pass: masterPass }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        statusEl.textContent = errData.error || ("backup failed (" + res.status + ")");
+        statusEl.className = "err";
+        return;
+      }
+      const blob = await res.blob();
+      const disp = res.headers.get("Content-Disposition") || "";
+      const match = disp.match(/filename="([^"]+)"/);
+      const fname = match ? match[1] : ("backup_" + profileUserId + ".zip");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fname;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      passInput.value = "";
+      statusEl.textContent = "✓ downloaded " + fname;
+      statusEl.className = "ok";
+    } catch (e) {
+      if (e.message !== "unauthorized") {
+        statusEl.textContent = "backup error: " + e.message;
+        statusEl.className = "err";
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  document.getElementById("backup-download-btn").addEventListener("click", triggerUserBackup);
+  document.getElementById("backup-master-pass").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") triggerUserBackup();
   });
 </script>
 </body>

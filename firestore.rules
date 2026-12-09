@@ -1,0 +1,11 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // All reads and writes are performed server-side in archiver.py using the
+    // Firebase Admin SDK (Service Account), which bypasses client rules.
+    // Keep all direct public/client access completely locked down.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
