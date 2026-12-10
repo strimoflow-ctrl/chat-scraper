@@ -867,6 +867,7 @@ class StatusHandler(BaseHTTPRequestHandler):
                     html = f.read()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
                 self.end_headers()
                 self.wfile.write(html.encode("utf-8"))
             except FileNotFoundError:

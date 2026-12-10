@@ -78,8 +78,9 @@
     transition: background 0.15s ease, border-left-color 0.15s ease;
     border-left: 2px solid transparent;
     user-select: none; -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
   }
+  .chat-item * { user-select: none; -webkit-user-select: none; }
   .chat-item:hover { background: var(--panel-hover); }
   .chat-item.active { background: var(--panel-active); border-left: 2px solid var(--green); }
   .avatar {
@@ -98,23 +99,32 @@
   /* ---------------- Chat pane ---------------- */
   #chat-pane { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   #chat-header {
-    display: flex; align-items: center; padding: 10px 18px; background: var(--panel);
-    border-bottom: 1px solid var(--border); min-height: 58px;
-    cursor: pointer; user-select: none; -webkit-user-select: none;
-    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    display: flex; align-items: center; padding: 8px 14px; background: var(--panel);
+    border-bottom: 1px solid var(--border); min-height: 58px; position: relative; z-index: 5;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   }
   #back-btn {
     display: none; background: none; border: none; color: var(--green);
-    font-family: var(--font); font-size: 18px; margin-right: 10px; cursor: pointer;
-    padding: 4px 6px; transition: transform 0.15s ease, text-shadow 0.15s ease;
+    font-family: var(--font); font-size: 18px; margin-right: 8px; cursor: pointer;
+    padding: 6px 8px; flex-shrink: 0; transition: transform 0.15s ease, text-shadow 0.15s ease;
   }
   #back-btn:hover { transform: translateX(-3px); text-shadow: 0 0 8px var(--green); }
+  #chat-header-profile {
+    flex: 1; min-width: 0; display: flex; align-items: center;
+    background: none; border: none; padding: 4px 6px; margin: 0;
+    text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 3px;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+    transition: background 0.12s ease;
+  }
+  #chat-header-profile * { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  #chat-header-profile:hover, #chat-header-profile:active { background: rgba(51, 255, 102, 0.08); }
   #chat-header-info {
     flex: 1; min-width: 0; margin-left: 12px; overflow: hidden;
-    cursor: pointer; user-select: none; -webkit-user-select: none;
   }
   #chat-header-name { font-size: 14.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #chat-header-sub { font-size: 12px; color: var(--green-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  #chat-header-arrow { color: var(--green-dim); font-size: 18px; margin-left: 8px; flex-shrink: 0; line-height: 1; }
 
   #messages { flex: 1; overflow-y: auto; padding: 18px 8%; }
   .day-divider {
@@ -172,8 +182,8 @@
 
   /* ---------------- Profile panel ---------------- */
   #profile-overlay {
-    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.6);
-    z-index: 50; align-items: center; justify-content: center;
+    display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.68);
+    z-index: 999; align-items: center; justify-content: center;
   }
   #profile-overlay.visible { display: flex; }
   #profile-panel {
@@ -717,15 +727,52 @@
     });
   }
 
+  function bindTapAction(el, handler) {
+    let startX = 0, startY = 0, moved = false, lastTouchTs = 0;
+    el.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length === 1) {
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        moved = false;
+      }
+    }, { passive: true });
+    el.addEventListener("touchmove", (e) => {
+      if (e.touches && e.touches.length === 1) {
+        const dx = Math.abs(e.touches[0].clientX - startX);
+        const dy = Math.abs(e.touches[0].clientY - startY);
+        if (dx > 16 || dy > 16) moved = true;
+      }
+    }, { passive: true });
+    el.addEventListener("touchend", (e) => {
+      if (moved) return;
+      lastTouchTs = Date.now();
+      e.preventDefault();
+      handler(e);
+    }, { passive: false });
+    el.addEventListener("click", (e) => {
+      if (Date.now() - lastTouchTs < 450) return;
+      handler(e);
+    });
+  }
+
   function renderHeader(user) {
     const header = document.createElement("div");
     header.id = "chat-header";
 
     const back = document.createElement("button");
     back.id = "back-btn";
+    back.type = "button";
     back.textContent = "←";
-    back.addEventListener("click", () => closeChat(false));
+    back.addEventListener("click", (e) => {
+      e.stopPropagation();
+      closeChat(false);
+    });
     header.appendChild(back);
+
+    const profileBtn = document.createElement("button");
+    profileBtn.id = "chat-header-profile";
+    profileBtn.type = "button";
+    profileBtn.title = "View user account & controls";
 
     const av = avatarEl(user);
     const info = document.createElement("div");
@@ -741,12 +788,17 @@
     if (user.bio) subParts.push(user.bio);
     subEl.textContent = subParts.join(" · ");
     info.appendChild(nameEl); info.appendChild(subEl);
-    av.style.cursor = "pointer";
-    header.appendChild(av); header.appendChild(info);
-    header.addEventListener("click", (e) => {
-      if (e.target && e.target.closest("#back-btn")) return;
-      openProfile(user.id);
-    });
+
+    const arrow = document.createElement("span");
+    arrow.id = "chat-header-arrow";
+    arrow.textContent = "›";
+
+    profileBtn.appendChild(av);
+    profileBtn.appendChild(info);
+    profileBtn.appendChild(arrow);
+    bindTapAction(profileBtn, () => openProfile(user.id));
+
+    header.appendChild(profileBtn);
     return header;
   }
 
@@ -781,7 +833,8 @@
 
     const dpRow = document.getElementById("dp-history-row");
     dpRow.innerHTML = "";
-    const history = (user.dp_history || []).slice().reverse();
+    const dpRaw = user.dp_history;
+    const history = (Array.isArray(dpRaw) ? dpRaw.slice() : Object.values(dpRaw || {})).reverse();
     const currentDpSrc = resolveDpSrc(user);
     if (currentDpSrc) {
       history.unshift({ key: user.dp_key, url: user.dp_url, changed_at: user.profile_updated_at, current: true });
@@ -1298,7 +1351,8 @@
     const user = usersCache[profileUserId] || {};
     const gallery = document.getElementById("media-gallery-grid");
     gallery.innerHTML = "";
-    const items = (user.media_gallery || []).slice().reverse();
+    const galRaw = user.media_gallery;
+    const items = (Array.isArray(galRaw) ? galRaw.slice() : Object.values(galRaw || {})).reverse();
     if (!items.length) {
       gallery.innerHTML = '<div class="empty-note">no media yet</div>';
     }
