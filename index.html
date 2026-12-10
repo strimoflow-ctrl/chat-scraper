@@ -834,15 +834,15 @@
     const dpRow = document.getElementById("dp-history-row");
     dpRow.innerHTML = "";
     const dpRaw = user.dp_history;
-    const history = (Array.isArray(dpRaw) ? dpRaw.slice() : Object.values(dpRaw || {})).reverse();
+    const dpHistory = (Array.isArray(dpRaw) ? dpRaw.slice() : Object.values(dpRaw || {})).reverse();
     const currentDpSrc = resolveDpSrc(user);
     if (currentDpSrc) {
-      history.unshift({ key: user.dp_key, url: user.dp_url, changed_at: user.profile_updated_at, current: true });
+      dpHistory.unshift({ key: user.dp_key, url: user.dp_url, changed_at: user.profile_updated_at, current: true });
     }
-    if (!history.length) {
+    if (!dpHistory.length) {
       dpRow.innerHTML = '<div class="empty-note">no profile photo seen yet</div>';
     } else {
-      history.forEach(h => {
+      dpHistory.forEach(h => {
         const src = resolveDpSrc(h);
         if (!src) return;
         const item = document.createElement("div");
